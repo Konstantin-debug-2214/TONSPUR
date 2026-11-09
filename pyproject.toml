@@ -1,0 +1,78 @@
+[project]
+name = "tonspur"
+version = "0.1.0"
+description = "Audio aus Videos extrahieren und zwischen Audioformaten konvertieren"
+readme = "README.md"
+# Obergrenze anheben, sobald PySide6 und PyInstaller neuere Python-Versionen unterstützen
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "PySide6>=6.8",
+    "mutagen>=1.47",
+    # Kommt mit der Online-Suche dazu: HTTP-Client (z. B. httpx), pyacoustid
+]
+
+[project.scripts]
+tonspur = "tonspur.cli:main"
+
+[project.gui-scripts]
+tonspur-gui = "tonspur.gui.app:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+    "mypy>=1.11",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+# --- Ruff -------------------------------------------------------------------
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F",  # pycodestyle, pyflakes
+    "I",            # Import-Sortierung
+    "UP",           # moderne Python-Syntax
+    "B",            # typische Bugs
+    "SIM",          # Vereinfachungen
+    "PTH",          # pathlib statt os.path
+    "TID",          # Import-Regeln (Architektur-Schutz, siehe unten)
+]
+
+# Architektur-Schutz: Qt ist nur in der GUI erlaubt
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"PySide6".msg = "Qt nur in tonspur.gui verwenden – core und cli bleiben Qt-frei."
+
+[tool.ruff.lint.per-file-ignores]
+"src/tonspur/gui/**" = ["TID251"]
+"tests/gui/**" = ["TID251"]
+
+# --- Mypy -------------------------------------------------------------------
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src"]
+disallow_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+
+[[tool.mypy.overrides]]
+module = ["mutagen.*"]
+ignore_missing_imports = true
+
+# --- Pytest -----------------------------------------------------------------
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-m 'not online'"
+markers = [
+    "ffmpeg: benötigt ffmpeg/ffprobe (wird übersprungen, wenn nicht gefunden)",
+    "online: echter Netzwerkzugriff, nur mit -m online",
+]

@@ -1,0 +1,134 @@
+# Tonspur
+
+Windows-11-Desktop-App (Python, PySide6) zum Extrahieren von Audio aus Videos und
+zum Konvertieren zwischen MP3, WAV, FLAC, M4A und OGG. Läuft rein lokal; Netzwerk
+nur für die Metadaten- und Cover-Suche (MusicBrainz, AcoustID, Cover Art Archive).
+
+## Befehle
+
+- `uv sync` – Umgebung und Abhängigkeiten installieren
+- `uv run tonspur-gui` – GUI starten
+- `uv run tonspur --help` – CLI
+- `uv run pytest` – Tests (ohne Online-Tests)
+- `uv run ruff check --fix . && uv run ruff format .` – Lint und Format
+- `uv run mypy` – Typprüfung
+
+Nach jeder Änderung ruff, mypy und pytest laufen lassen und alle Fehler beheben,
+bevor du die Aufgabe als erledigt meldest.
+
+## Vorgehen
+
+Zuerst `core` und CLI (Konvertierung, Batch, Normalisierung) mit Tests zuverlässig
+machen, danach die GUI nach `docs/design.md` bauen.
+
+## Architektur (verbindlich)
+
+```
+src/tonspur/
+├─ core/     # gesamte Logik: reines Python + ffmpeg-Aufrufe
+├─ gui/      # PySide6-Oberfläche
+└─ cli.py    # dünne Kommandozeile auf core
+```
+
+- **`core` und `cli` importieren niemals PySide6/Qt.** Ruff erzwingt das über
+  Regel TID251; freigegeben ist Qt nur in `src/tonspur/gui/` und `tests/gui/`.
+- Abhängigkeiten zeigen nur nach innen: `gui → core`, `cli → core`, nie umgekehrt.
+- `gui` enthält keine Audio-Logik, sondern ruft öffentliche Funktionen aus `core` auf.
+- Alles, was die GUI kann, muss auch über die CLI gehen. Die CLI (bzw. `tonspur.core`)
+  ist die spätere Schnittstelle zu ProjectForge.
+- Lange Operationen (Konvertieren, Messen, Online-Suche, Wellenform berechnen) laufen nie
+  im GUI-Thread. `core` meldet Fortschritt über Callbacks; die GUI übersetzt sie in
+  Qt-Signale.
+- Jeder Job ist abbrechbar (Cancel-Token). Der ffmpeg-Prozess wird dabei sauber
+  beendet, halbfertige Ausgabedateien werden gelöscht.
+
+### Geplante core-Module
+
+| Modul | Aufgabe |
+|---|---|
+| `ffmpeg.py` | Binaries finden (`vendor/`, im Bundle neben der exe, sonst PATH), Prozesse starten, Fortschritt über `-progress pipe:1` lesen |
+| `probe.py` | ffprobe auswerten: Streams, Dauer, Tags, eingebettetes Cover |
+| `formats.py` | Zielformate und Qualitätsstufen als Daten (Codec, Container, Bitrate/Qualität) |
+| `convert.py` | Extraktion, Konvertierung, Trimmen, Tape-Effekt, Gesangsentfernung als Filterkette |
+| `normalize.py` | Lautheit nach EBU R128, zweistufig mit `loudnorm` (messen, dann mit Messwerten anwenden) |
+| `jobs.py` | Job-Queue, parallele Ausführung, Fortschritt, Abbruch, Gesamtstatus der Warteschlange |
+| `waveform.py` | Pegelspitzen für die Wellenform aus dekodiertem Audio berechnen |
+| `preview.py` | Vorschau-Audio als PCM mit derselben Filterkette wie der Export (Wiedergabe macht die GUI) |
+| `metadata.py` | Tags lesen und schreiben mit mutagen |
+| `cover.py` | Cover lesen und einbetten |
+| `lookup.py` | MusicBrainz, AcoustID, Cover Art Archive |
+
+## Fachliche Regeln
+
+- **Filterkette:** Trimmen → Tape-Effekt → Gesangsentfernung → Normalisierung.
+  Die `loudnorm`-Messung läuft auf dem bereits bearbeiteten Signal, nicht auf der Quelle.
+- **Tape-Effekt:** Tempo und Tonhöhe ändern sich gemeinsam:
+  `asetrate=<rate*faktor>,aresample=<rate>`. Nicht `atempo` verwenden, das hält die
+  Tonhöhe. Gilt für Vorschau und Export. Bereich 0,50–2,00×.
+- **Vorschau:** dieselbe Filterkette wie der Export, über `preview.py` als PCM dekodiert.
+  Den Tape-Effekt nicht über die Abspielgeschwindigkeit eines Players nachbilden.
+- **Wellenform:** Pegelspitzen aus mono dekodiertem Audio mit niedriger Abtastrate
+  berechnen, im Hintergrund, pro Datei zwischenspeichern. Die Schnittmarken liefern
+  Start- und Endzeit für das Trimmen.
+- **Gesangsentfernung:** Center-Kanal-Auslöschung (L−R) per `pan`-Filter. Nur für
+  Stereoquellen; bei Mono einen Hinweis zurückgeben statt eines Ergebnisses.
+  Keine KI-basierte Stem-Trennung.
+- **Cover:** einbetten in MP3 (ID3 `APIC`), FLAC (Picture-Block), M4A (`covr`) und
+  OGG (`METADATA_BLOCK_PICTURE`). Bei WAV nicht einbetten, sondern dem Aufrufer einen
+  Hinweis zurückgeben. Quellen: Cover der Quelldatei, Online-Suche oder eigenes Bild.
+- **Status der Warteschlange:** `jobs.py` liefert einen Gesamtstatus: bereit,
+  analysiert (nach dem Hinzufügen), konvertiert (n von m), fertig, Fehler (Anzahl).
+  Bei einem Fehler wird zusätzlich der betroffene Job markiert.
+- **MusicBrainz:** aussagekräftigen User-Agent mit Kontaktangabe setzen, höchstens
+  eine Anfrage pro Sekunde. Ist der Dienst nicht erreichbar, bleiben die Tags der
+  Quelldatei erhalten und die GUI zeigt nur im Reiter „Metadaten & Cover“ einen Hinweis.
+  Der Gesamtstatus der Warteschlange bleibt davon unberührt.
+- **AcoustID:** braucht einen API-Key (aus Umgebungsvariable oder Benutzerkonfiguration,
+  nie ins Repo) und `fpcalc`, das wie ffmpeg mitgeliefert wird.
+- **Parallelität:** mehrere ffmpeg-Prozesse gleichzeitig über `concurrent.futures`;
+  Anzahl konfigurierbar, Standardwert orientiert sich an `os.cpu_count()`.
+- **Version:** einzige Quelle ist `pyproject.toml`. Die GUI liest sie über
+  `importlib.metadata.version("tonspur")` für den Info-Knopf.
+
+## Konventionen
+
+- Python 3.12+, Typ-Hints überall, `pathlib.Path` statt String-Pfaden.
+- Bezeichner und Kommentare auf Englisch, UI-Texte auf Deutsch.
+- ffmpeg immer mit Argumentliste aufrufen, nie `shell=True`. Unter Windows
+  `creationflags=subprocess.CREATE_NO_WINDOW` setzen, damit keine Konsolenfenster
+  aufpoppen. Pfade mit Umlauten und Leerzeichen mittesten.
+- Kein `print` in `core`, sondern `logging`.
+- `core` wirft eigene Exceptions (Basisklasse `TonspurError`); GUI und CLI zeigen sie
+  verständlich an.
+- Gestaltung ist verbindlich in `docs/design.md` beschrieben, Referenzbilder liegen in
+  `docs/design/`. Vor jeder GUI-Arbeit lesen.
+- Farben, Schriften und Abstände stehen zentral in `gui/theme.py`; keine Inline-Styles
+  in einzelnen Widgets.
+- Keine neuen Abhängigkeiten ohne Rückfrage.
+
+## Tests
+
+- Testaudio wird in Fixtures per ffmpeg erzeugt
+  (z. B. `-f lavfi -i sine=frequency=440:duration=2`), keine großen Mediendateien im Repo.
+- Tests, die ffmpeg brauchen, tragen den Marker `ffmpeg` und werden übersprungen,
+  wenn es nicht gefunden wird.
+- Netzwerkaufrufe werden gemockt. Echte Online-Tests tragen den Marker `online` und
+  laufen nur mit `uv run pytest -m online`.
+- Layout-Prüfung: Fenster mit `QWidget.grab()` als PNG speichern und mit den
+  Referenzbildern in `docs/design/` vergleichen, auch mit `QT_SCALE_FACTOR=1.5`.
+
+## Externe Binaries
+
+`ffmpeg.exe`, `ffprobe.exe` und später `fpcalc.exe` liegen lokal in `vendor/` und sind
+gitignored. Packaging (PyInstaller + Inno Setup) kommt später; bis dahin nichts dafür
+vorbauen.
+
+## Offene Entscheidungen
+
+- Zielpegel der Normalisierung: EBU R128 (−23 LUFS) oder musiküblich −14 bis −16 LUFS.
+  Bis zur Entscheidung als Konstante in `normalize.py` und nicht von dir aus festlegen.
+
+## Nicht im Umfang
+
+CD-Rippen, Explorer-Rechtsklick-Integration, KI-basierte Stem-Trennung, weitere
+Zielformate, Direktlink-Leiste, Video-Downloads aus dem Netz.
