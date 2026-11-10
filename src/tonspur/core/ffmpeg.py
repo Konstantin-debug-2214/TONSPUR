@@ -1,0 +1,331 @@
+"""Locate and run the external ffmpeg binaries.
+
+Binaries are searched in this order: ``vendor/`` in the project root, next to the
+executable of a frozen bundle, then ``PATH``.
+"""
+
+import logging
+import shutil
+import subprocess
+import sys
+import threading
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from tonspur.core.errors import CancelledError, FfmpegError, FfmpegNotFoundError
+
+logger = logging.getLogger(__name__)
+
+# src/tonspur/core/ffmpeg.py -> project root
+VENDOR_DIR = Path(__file__).resolve().parents[3] / "vendor"
+
+# Seconds ffmpeg gets to finish after "q" before it is killed.
+GRACEFUL_STOP_TIMEOUT = 5.0
+
+# How often the cancel watcher checks the cancel event, in seconds.
+_CANCEL_POLL_INTERVAL = 0.1
+
+# Number of stderr lines quoted in error messages.
+_ERROR_TAIL_LINES = 5
+
+if sys.platform == "win32":
+    # Keep ffmpeg from opening a console window when started from the GUI.
+    _CREATIONFLAGS = subprocess.CREATE_NO_WINDOW
+else:
+    _CREATIONFLAGS = 0
+
+
+def _executable_name(name: str) -> str:
+    return f"{name}.exe" if sys.platform == "win32" else name
+
+
+def _search_dirs() -> list[Path]:
+    dirs = [VENDOR_DIR]
+    if getattr(sys, "frozen", False):
+        dirs.append(Path(sys.executable).parent)
+    return dirs
+
+
+def find_binary(name: str) -> Path:
+    """Return the path of an external binary such as ``"ffmpeg"`` or ``"ffprobe"``.
+
+    Raises FfmpegNotFoundError if it is neither in ``vendor/``, next to a frozen
+    executable, nor in ``PATH``.
+    """
+    executable = _executable_name(name)
+    for directory in _search_dirs():
+        candidate = directory / executable
+        if candidate.is_file():
+            return candidate
+    on_path = shutil.which(name)
+    if on_path is not None:
+        return Path(on_path)
+    raise FfmpegNotFoundError(name)
+
+
+# --- Progress ----------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Progress:
+    """One progress report from ffmpeg."""
+
+    processed: float
+    """Seconds of output written so far."""
+    fraction: float | None
+    """Share of the total duration in 0..1, or None if the duration is unknown."""
+    speed: float | None
+    """Processing speed relative to real time, e.g. 12.5 for 12.5x."""
+    done: bool
+    """True for the final report."""
+
+
+ProgressCallback = Callable[[Progress], None]
+
+
+def _parse_seconds(values: dict[str, str]) -> float:
+    raw_us = values.get("out_time_us", "N/A")
+    if raw_us not in ("", "N/A"):
+        try:
+            return max(int(raw_us) / 1_000_000, 0.0)
+        except ValueError:
+            pass
+    raw = values.get("out_time", "N/A")
+    if raw in ("", "N/A"):
+        return 0.0
+    sign = -1.0 if raw.startswith("-") else 1.0
+    try:
+        hours, minutes, seconds = raw.lstrip("-").split(":")
+        total = int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+    except ValueError:
+        return 0.0
+    return max(sign * total, 0.0)
+
+
+def _parse_speed(raw: str | None) -> float | None:
+    if raw is None:
+        return None
+    try:
+        return float(raw.strip().rstrip("x"))
+    except ValueError:
+        return None
+
+
+class ProgressParser:
+    """Turns the ``key=value`` lines of ``-progress`` into Progress reports.
+
+    ffmpeg writes blocks of key-value lines, each block closed by
+    ``progress=continue`` or ``progress=end``.
+    """
+
+    def __init__(self, duration: float | None = None) -> None:
+        self._duration = duration if duration and duration > 0 else None
+        self._values: dict[str, str] = {}
+
+    def feed(self, line: str) -> Progress | None:
+        """Feed one line; returns a report when a block is complete."""
+        key, sep, value = line.strip().partition("=")
+        if not sep:
+            return None
+        if key != "progress":
+            self._values[key] = value.strip()
+            return None
+
+        done = value.strip() == "end"
+        processed = _parse_seconds(self._values)
+        if done:
+            fraction: float | None = 1.0
+        elif self._duration is not None:
+            fraction = min(processed / self._duration, 1.0)
+        else:
+            fraction = None
+        speed = _parse_speed(self._values.get("speed"))
+        self._values = {}
+        return Progress(processed=processed, fraction=fraction, speed=speed, done=done)
+
+
+# --- Running processes -------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class FfmpegResult:
+    """Outcome of a successful ffmpeg run."""
+
+    stderr: str
+    """Everything ffmpeg wrote to stderr (e.g. loudnorm measurements)."""
+
+
+def _error_message(tool: str, returncode: int | None, stderr_lines: Sequence[str]) -> str:
+    tail = [line.strip() for line in stderr_lines if line.strip()][-_ERROR_TAIL_LINES:]
+    message = f"{tool} ist fehlgeschlagen (Code {returncode})."
+    if tail:
+        message += " " + " ".join(tail)
+    return message
+
+
+def _stop_process(proc: subprocess.Popen[str]) -> None:
+    """End ffmpeg gracefully with "q", kill it if it does not react."""
+    if proc.poll() is not None:
+        return
+    try:
+        if proc.stdin is not None:
+            proc.stdin.write("q")
+            proc.stdin.flush()
+            proc.stdin.close()
+    except (OSError, ValueError):
+        pass
+    try:
+        proc.wait(timeout=GRACEFUL_STOP_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        logger.warning("ffmpeg reagiert nicht auf q, Prozess wird beendet")
+        proc.kill()
+        proc.wait()
+
+
+def _remove_output(output: Path | None) -> None:
+    if output is None:
+        return
+    try:
+        output.unlink(missing_ok=True)
+    except OSError:
+        logger.warning("Could not remove incomplete output %s", output, exc_info=True)
+
+
+def run_ffmpeg(
+    args: Sequence[str | Path],
+    *,
+    duration: float | None = None,
+    on_progress: ProgressCallback | None = None,
+    cancel: threading.Event | None = None,
+    output: Path | None = None,
+    loglevel: str = "error",
+) -> FfmpegResult:
+    """Run ffmpeg with ``args`` and report progress.
+
+    ``args`` are the inputs, filters and outputs; global options such as
+    ``-progress pipe:1`` and ``-y`` are added here. Existing output files are
+    overwritten, so callers choose the target path beforehand.
+
+    ``duration`` is the expected output length in seconds, used to compute
+    ``Progress.fraction``. If ``cancel`` is set, ffmpeg is stopped and
+    CancelledError is raised. On failure or cancellation ``output`` is deleted.
+    """
+    if cancel is not None and cancel.is_set():
+        raise CancelledError()
+
+    command = [
+        str(find_binary("ffmpeg")),
+        "-hide_banner",
+        "-nostats",
+        "-loglevel",
+        loglevel,
+        "-progress",
+        "pipe:1",
+        "-y",
+        *(str(arg) for arg in args),
+    ]
+    logger.debug("Running %s", command)
+
+    try:
+        proc = subprocess.Popen(
+            command,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            creationflags=_CREATIONFLAGS,
+        )
+    except OSError as exc:
+        raise FfmpegError(f"ffmpeg konnte nicht gestartet werden: {exc}") from exc
+
+    stderr_lines: list[str] = []
+    stopped_by_cancel = threading.Event()
+
+    def read_stderr() -> None:
+        assert proc.stderr is not None
+        for line in proc.stderr:
+            stderr_lines.append(line)
+            logger.debug("ffmpeg: %s", line.rstrip())
+
+    def watch_cancel() -> None:
+        assert cancel is not None
+        while proc.poll() is None:
+            if cancel.wait(_CANCEL_POLL_INTERVAL):
+                stopped_by_cancel.set()
+                _stop_process(proc)
+                return
+
+    threads = [threading.Thread(target=read_stderr, daemon=True)]
+    if cancel is not None:
+        threads.append(threading.Thread(target=watch_cancel, daemon=True))
+
+    with proc:
+        for thread in threads:
+            thread.start()
+        try:
+            parser = ProgressParser(duration)
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                progress = parser.feed(line)
+                # After a cancel request ffmpeg still reports "end"; do not pass that on.
+                cancelled = cancel is not None and cancel.is_set()
+                if progress is not None and on_progress is not None and not cancelled:
+                    on_progress(progress)
+            proc.wait()
+        except BaseException:
+            _stop_process(proc)
+            _remove_output(output)
+            raise
+        finally:
+            for thread in threads:
+                thread.join()
+
+    if stopped_by_cancel.is_set():
+        _remove_output(output)
+        raise CancelledError()
+
+    stderr = "".join(stderr_lines)
+    if proc.returncode != 0:
+        _remove_output(output)
+        raise FfmpegError(
+            _error_message("ffmpeg", proc.returncode, stderr_lines),
+            returncode=proc.returncode,
+            stderr=stderr,
+        )
+    return FfmpegResult(stderr=stderr)
+
+
+def run_ffprobe(args: Sequence[str | Path], *, timeout: float = 60.0) -> str:
+    """Run ffprobe with ``args`` and return its stdout.
+
+    Raises FfmpegError if ffprobe fails or does not finish within ``timeout`` seconds.
+    """
+    command = [str(find_binary("ffprobe")), "-hide_banner", *(str(arg) for arg in args)]
+    logger.debug("Running %s", command)
+    try:
+        result = subprocess.run(
+            command,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            check=False,
+            creationflags=_CREATIONFLAGS,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise FfmpegError(f"ffprobe hat nach {timeout:.0f} s nicht geantwortet.") from exc
+    except OSError as exc:
+        raise FfmpegError(f"ffprobe konnte nicht gestartet werden: {exc}") from exc
+
+    if result.returncode != 0:
+        raise FfmpegError(
+            _error_message("ffprobe", result.returncode, result.stderr.splitlines()),
+            returncode=result.returncode,
+            stderr=result.stderr,
+        )
+    return result.stdout

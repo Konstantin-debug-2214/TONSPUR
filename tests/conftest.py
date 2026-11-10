@@ -1,0 +1,118 @@
+"""Shared fixtures. Test media is generated with ffmpeg's lavfi sources."""
+
+import subprocess
+from collections.abc import Callable, Sequence
+from pathlib import Path
+
+import pytest
+
+from tonspur.core.errors import FfmpegNotFoundError
+from tonspur.core.ffmpeg import find_binary
+
+# Generated files go into a folder with umlauts and spaces, so every test
+# exercises such paths.
+MEDIA_DIR_NAME = "Testmedien mit Ümläuten"
+
+
+def _ffmpeg_available() -> bool:
+    try:
+        find_binary("ffmpeg")
+        find_binary("ffprobe")
+    except FfmpegNotFoundError:
+        return False
+    return True
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    if _ffmpeg_available():
+        return
+    skip = pytest.mark.skip(reason="ffmpeg/ffprobe nicht gefunden (vendor/ oder PATH)")
+    for item in items:
+        if "ffmpeg" in item.keywords:
+            item.add_marker(skip)
+
+
+def _run_ffmpeg(args: Sequence[str | Path]) -> None:
+    command = [str(find_binary("ffmpeg")), "-hide_banner", "-loglevel", "error", "-y"]
+    command += [str(arg) for arg in args]
+    subprocess.run(command, check=True, stdin=subprocess.DEVNULL, capture_output=True)
+
+
+@pytest.fixture
+def media_dir(tmp_path: Path) -> Path:
+    directory = tmp_path / MEDIA_DIR_NAME
+    directory.mkdir()
+    return directory
+
+
+@pytest.fixture
+def make_audio(media_dir: Path) -> Callable[..., Path]:
+    """Factory for a sine tone file; the codec follows from the file suffix.
+
+    With ``cover=True`` a small red PNG is embedded as attached picture
+    (works for MP3, FLAC and M4A).
+    """
+
+    def make(
+        name: str = "Sinus 440.wav",
+        *,
+        duration: float = 2.0,
+        frequency: int = 440,
+        channels: int = 2,
+        sample_rate: int = 44100,
+        tags: dict[str, str] | None = None,
+        cover: bool = False,
+    ) -> Path:
+        target = media_dir / name
+        args: list[str | Path] = [
+            "-f",
+            "lavfi",
+            "-i",
+            f"sine=frequency={frequency}:duration={duration}:sample_rate={sample_rate}",
+        ]
+        if cover:
+            picture = media_dir / f"{target.stem} Cover.png"
+            _run_ffmpeg(["-f", "lavfi", "-i", "color=c=red:size=64x64", "-frames:v", "1", picture])
+            args += ["-i", picture, "-map", "0:a", "-map", "1:v"]
+            args += ["-c:v", "png", "-disposition:v", "attached_pic"]
+        args += ["-ac", str(channels)]
+        for key, value in (tags or {}).items():
+            args += ["-metadata", f"{key}={value}"]
+        if target.suffix.lower() == ".mp3":
+            args += ["-id3v2_version", "3"]
+        args.append(target)
+        _run_ffmpeg(args)
+        return target
+
+    return make
+
+
+@pytest.fixture
+def make_video(media_dir: Path) -> Callable[..., Path]:
+    """Factory for a small MP4 with a test picture and a sine tone."""
+
+    def make(name: str = "Video Ü.mp4", *, duration: float = 2.0) -> Path:
+        target = media_dir / name
+        _run_ffmpeg(
+            [
+                "-f",
+                "lavfi",
+                "-i",
+                f"testsrc=size=160x120:rate=10:duration={duration}",
+                "-f",
+                "lavfi",
+                "-i",
+                f"sine=frequency=440:duration={duration}",
+                "-c:v",
+                "mpeg4",
+                "-c:a",
+                "aac",
+                "-ac",
+                "2",
+                "-shortest",
+                target,
+            ]
+        )
+        return target
+
+    return make
