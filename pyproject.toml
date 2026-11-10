@@ -22,6 +22,7 @@ dev = [
     "pytest>=8",
     "ruff>=0.6",
     "mypy>=1.11",
+    "pytest-xdist>=3.8.0",
 ]
 
 [build-system]
@@ -71,7 +72,8 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-m 'not online'"
+# -n auto: run tests in parallel (pytest-xdist); -n 0 for a serial run, e.g. when debugging
+addopts = "-m 'not online' -n auto"
 markers = [
     "ffmpeg: benötigt ffmpeg/ffprobe (wird übersprungen, wenn nicht gefunden)",
     "online: echter Netzwerkzugriff, nur mit -m online",

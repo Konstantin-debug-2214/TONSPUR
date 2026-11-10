@@ -9,7 +9,7 @@ nur für die Metadaten- und Cover-Suche (MusicBrainz, AcoustID, Cover Art Archiv
 - `uv sync` – Umgebung und Abhängigkeiten installieren
 - `uv run tonspur-gui` – GUI starten
 - `uv run tonspur --help` – CLI
-- `uv run pytest` – Tests (ohne Online-Tests)
+- `uv run pytest` – Tests (ohne Online-Tests, parallel; `-n 0` für einen seriellen Lauf)
 - `uv run ruff check --fix . && uv run ruff format .` – Lint und Format
 - `uv run mypy` – Typprüfung
 
