@@ -38,6 +38,14 @@ class ProbeError(TonspurError):
         self.path = path
 
 
+class SettingsError(TonspurError):
+    """Invalid export settings, e.g. a quality level for a lossless format."""
+
+
+class ConversionError(TonspurError):
+    """A file cannot be converted, e.g. because it has no audio stream."""
+
+
 class CancelledError(TonspurError):
     """A job was cancelled by the user."""
 

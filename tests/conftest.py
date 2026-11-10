@@ -50,7 +50,8 @@ def make_audio(media_dir: Path) -> Callable[..., Path]:
     """Factory for a sine tone file; the codec follows from the file suffix.
 
     With ``cover=True`` a small red PNG is embedded as attached picture
-    (works for MP3, FLAC and M4A).
+    (works for MP3, FLAC and M4A). ``codec_args`` are passed to the encoder,
+    e.g. ``["-c:a", "pcm_s24le"]`` for a 24-bit WAV.
     """
 
     def make(
@@ -62,6 +63,7 @@ def make_audio(media_dir: Path) -> Callable[..., Path]:
         sample_rate: int = 44100,
         tags: dict[str, str] | None = None,
         cover: bool = False,
+        codec_args: Sequence[str] = (),
     ) -> Path:
         target = media_dir / name
         args: list[str | Path] = [
@@ -80,7 +82,7 @@ def make_audio(media_dir: Path) -> Callable[..., Path]:
             args += ["-metadata", f"{key}={value}"]
         if target.suffix.lower() == ".mp3":
             args += ["-id3v2_version", "3"]
-        args.append(target)
+        args += [*codec_args, target]
         _run_ffmpeg(args)
         return target
 
@@ -89,30 +91,22 @@ def make_audio(media_dir: Path) -> Callable[..., Path]:
 
 @pytest.fixture
 def make_video(media_dir: Path) -> Callable[..., Path]:
-    """Factory for a small MP4 with a test picture and a sine tone."""
+    """Factory for a small MP4 with a test picture and, unless ``audio=False``,
+    a stereo sine tone."""
 
-    def make(name: str = "Video Ü.mp4", *, duration: float = 2.0) -> Path:
+    def make(name: str = "Video Ü.mp4", *, duration: float = 2.0, audio: bool = True) -> Path:
         target = media_dir / name
-        _run_ffmpeg(
-            [
-                "-f",
-                "lavfi",
-                "-i",
-                f"testsrc=size=160x120:rate=10:duration={duration}",
-                "-f",
-                "lavfi",
-                "-i",
-                f"sine=frequency=440:duration={duration}",
-                "-c:v",
-                "mpeg4",
-                "-c:a",
-                "aac",
-                "-ac",
-                "2",
-                "-shortest",
-                target,
-            ]
-        )
+        args: list[str | Path] = [
+            "-f",
+            "lavfi",
+            "-i",
+            f"testsrc=size=160x120:rate=10:duration={duration}",
+        ]
+        if audio:
+            args += ["-f", "lavfi", "-i", f"sine=frequency=440:duration={duration}"]
+            args += ["-c:a", "aac", "-ac", "2", "-shortest"]
+        args += ["-c:v", "mpeg4", target]
+        _run_ffmpeg(args)
         return target
 
     return make

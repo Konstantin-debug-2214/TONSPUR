@@ -21,6 +21,8 @@ class AudioStream:
     channel_layout: str | None
     bit_rate: int | None
     duration: float | None
+    bits_per_sample: int | None = None
+    """Bit depth of PCM/lossless sources (16, 24, 32); None for lossy codecs."""
 
 
 @dataclass(frozen=True)
@@ -68,6 +70,13 @@ def _to_float(value: Any) -> float | None:
     return result if result >= 0 else None
 
 
+def _bit_depth(stream: dict[str, Any]) -> int | None:
+    # PCM reports bits_per_sample, FLAC bits_per_raw_sample; lossy codecs report 0 or N/A.
+    depths = [_to_int(stream.get(key)) for key in ("bits_per_raw_sample", "bits_per_sample")]
+    known = [depth for depth in depths if depth]
+    return max(known) if known else None
+
+
 def _lower_keys(tags: Any) -> dict[str, str]:
     if not isinstance(tags, dict):
         return {}
@@ -99,6 +108,7 @@ def parse_probe_output(path: Path, data: dict[str, Any]) -> ProbeResult:
                     channel_layout=stream.get("channel_layout"),
                     bit_rate=_to_int(stream.get("bit_rate")),
                     duration=_to_float(stream.get("duration")),
+                    bits_per_sample=_bit_depth(stream),
                 )
             )
         elif codec_type == "video":
