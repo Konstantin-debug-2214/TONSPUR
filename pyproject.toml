@@ -7,8 +7,8 @@ readme = "README.md"
 requires-python = ">=3.12,<3.14"
 dependencies = [
     "PySide6>=6.8",
+    "httpx>=0.28.1",
     "mutagen>=1.47",
-    # Kommt mit der Online-Suche dazu: HTTP-Client (z. B. httpx), pyacoustid
 ]
 
 [project.scripts]

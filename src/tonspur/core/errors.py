@@ -50,6 +50,15 @@ class MetadataError(TonspurError):
     """Tags or a cover could not be read or written."""
 
 
+class LookupUnavailableError(TonspurError):
+    """An online service (MusicBrainz, AcoustID, Cover Art Archive) cannot be reached
+    or answered with something unusable."""
+
+    def __init__(self, service: str) -> None:
+        super().__init__(f"{service} nicht erreichbar.")
+        self.service = service
+
+
 class CancelledError(TonspurError):
     """A job was cancelled by the user."""
 

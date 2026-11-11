@@ -31,9 +31,9 @@ _ERROR_TAIL_LINES = 5
 
 if sys.platform == "win32":
     # Keep ffmpeg from opening a console window when started from the GUI.
-    _CREATIONFLAGS = subprocess.CREATE_NO_WINDOW
+    CREATIONFLAGS = subprocess.CREATE_NO_WINDOW
 else:
-    _CREATIONFLAGS = 0
+    CREATIONFLAGS = 0
 
 
 def _executable_name(name: str) -> str:
@@ -236,7 +236,7 @@ def run_ffmpeg(
             text=True,
             encoding="utf-8",
             errors="replace",
-            creationflags=_CREATIONFLAGS,
+            creationflags=CREATIONFLAGS,
         )
     except OSError as exc:
         raise FfmpegError(f"ffmpeg konnte nicht gestartet werden: {exc}") from exc
@@ -315,7 +315,7 @@ def run_ffprobe(args: Sequence[str | Path], *, timeout: float = 60.0) -> str:
             errors="replace",
             timeout=timeout,
             check=False,
-            creationflags=_CREATIONFLAGS,
+            creationflags=CREATIONFLAGS,
         )
     except subprocess.TimeoutExpired as exc:
         raise FfmpegError(f"ffprobe hat nach {timeout:.0f} s nicht geantwortet.") from exc

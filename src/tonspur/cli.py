@@ -21,6 +21,7 @@ from tonspur.core.jobs import (
     default_workers,
     expand_sources,
 )
+from tonspur.core.lookup import ACOUSTID_KEY_ENV, AUTO_APPLY_SCORE, MatchSource, default_service
 from tonspur.core.metadata import YEAR_PATTERN, Tags
 from tonspur.core.normalize import TARGET_LUFS, TARGET_TRUE_PEAK
 from tonspur.core.timecode import parse_time
@@ -139,6 +140,24 @@ def build_parser() -> argparse.ArgumentParser:
         help="eigenes Cover (JPEG oder PNG) statt des Covers der Quelle; WAV speichert kein Cover",
     )
     cover.add_argument("--no-cover", action="store_true", help="kein Cover übernehmen")
+    tags.add_argument(
+        "--lookup",
+        action="store_true",
+        help="Metadaten und Cover online suchen (MusicBrainz) und den besten Treffer "
+        f"übernehmen, wenn sein Trefferwert mindestens {AUTO_APPLY_SCORE} beträgt; "
+        "--artist, --title, --album, --year und --cover haben Vorrang",
+    )
+
+    lookup_parser = commands.add_parser(
+        "lookup",
+        help="Metadaten zu einer Datei online suchen und die Treffer anzeigen",
+        description="Sucht bei MusicBrainz nach Interpret und Titel der Datei, ohne Titel-Tag "
+        f"nach dem Dateinamen. Ist die Umgebungsvariable {ACOUSTID_KEY_ENV} gesetzt, wird "
+        "die Datei zusätzlich über ihren akustischen Fingerabdruck (AcoustID) gesucht. "
+        "Die Treffer stehen auf stdout, der beste zuerst: Nummer, Trefferwert (0–100), "
+        "Interpret – Titel · Album (Jahr).",
+    )
+    lookup_parser.add_argument("file", type=Path, metavar="DATEI", help="Audio- oder Videodatei")
     return parser
 
 
@@ -238,6 +257,7 @@ def _run_convert(args: argparse.Namespace, parser: argparse.ArgumentParser) -> i
         tags=Tags(artist=args.artist, title=args.title, album=args.album, year=args.year),
         cover_image=args.cover,
         source_cover=not args.no_cover,
+        lookup=args.lookup,
     )
     if settings.tempo != 1.0:
         print(
@@ -280,6 +300,23 @@ def _run_convert(args: argparse.Namespace, parser: argparse.ArgumentParser) -> i
     return EXIT_ERROR if failed else EXIT_OK
 
 
+def _run_lookup(args: argparse.Namespace) -> int:
+    path: Path = args.file
+    matches = default_service().search(path)
+    if not matches:
+        print(f"Keine Treffer für {path.name}.", file=sys.stderr)
+        return EXIT_OK
+    for number, match in enumerate(matches, start=1):
+        line = (
+            f"{number:>2}  {match.score:>3}  {match.artist or '?'} – {match.title or '?'}"
+            f" · {match.album or '?'} ({match.year or '?'})"
+        )
+        if match.source is MatchSource.FINGERPRINT:
+            line += " [Fingerabdruck]"
+        print(line)
+    return EXIT_OK
+
+
 def _use_utf8_output() -> None:
     """Write UTF-8 even when stdout is a pipe.
 
@@ -306,6 +343,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "convert":
             return _run_convert(args, parser)
+        if args.command == "lookup":
+            return _run_lookup(args)
     except TonspurError as exc:
         print(f"Fehler: {exc}", file=sys.stderr)
         return EXIT_ERROR

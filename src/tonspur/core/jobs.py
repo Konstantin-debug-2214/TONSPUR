@@ -87,6 +87,8 @@ class ExportSettings:
     """Own cover (JPEG or PNG) instead of the source's."""
     source_cover: bool = True
     """Carry over the source's cover (ignored if cover_image is set)."""
+    lookup: bool = False
+    """Search tags and cover online and apply the best match if it is good enough."""
 
     def validate(self) -> None:
         """Raise SettingsError for settings that are invalid for every file."""
@@ -404,6 +406,7 @@ class JobQueue:
                 tags=settings.tags,
                 cover_image=settings.cover_image,
                 source_cover=settings.source_cover,
+                lookup=settings.lookup,
                 on_progress=lambda progress: self._on_progress(job_id, progress),
                 cancel=cancel,
                 info=info,

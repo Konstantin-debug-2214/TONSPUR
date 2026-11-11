@@ -4,8 +4,10 @@ import subprocess
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+import httpx
 import pytest
 
+from tonspur.core import lookup
 from tonspur.core.errors import FfmpegNotFoundError
 from tonspur.core.ffmpeg import find_binary
 
@@ -36,6 +38,21 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         for item in items:
             if "ffmpeg" in item.keywords:
                 item.add_marker(skip_ffmpeg)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_network(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Outside online tests every request of the shared lookup service fails loudly,
+    and a real AcoustID key in the environment is hidden."""
+    if "online" in request.keywords:
+        return
+
+    def refuse(http_request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"unmocked network request to {http_request.url.host}")
+
+    service = lookup.LookupService(transport=httpx.MockTransport(refuse), sleep=lambda _: None)
+    monkeypatch.setattr(lookup, "_default_service", service)
+    monkeypatch.delenv(lookup.ACOUSTID_KEY_ENV, raising=False)
 
 
 def _run_ffmpeg(args: Sequence[str | Path]) -> None:

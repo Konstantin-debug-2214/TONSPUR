@@ -11,6 +11,8 @@ nur für die Metadaten- und Cover-Suche (MusicBrainz, AcoustID, Cover Art Archiv
 - `uv run tonspur --help` – CLI
 - `uv run pytest` – alle Tests (ohne Online-Tests, parallel; `-n 0` für einen seriellen Lauf)
 - `uv run pytest -m "not slow"` – schneller Lauf ohne die teuren Kombinationen
+- `uv run pytest -m online -n 0` – echte Anfragen an MusicBrainz, Cover Art Archive und
+  (mit gesetztem Key) AcoustID
 - `uv run ruff check --fix . && uv run ruff format .` – Lint und Format
 - `uv run mypy` – Typprüfung
 
@@ -96,9 +98,19 @@ src/tonspur/
 - **MusicBrainz:** aussagekräftigen User-Agent mit Kontaktangabe setzen, höchstens
   eine Anfrage pro Sekunde. Ist der Dienst nicht erreichbar, bleiben die Tags der
   Quelldatei erhalten und die GUI zeigt nur im Reiter „Metadaten & Cover“ einen Hinweis.
-  Der Gesamtstatus der Warteschlange bleibt davon unberührt.
-- **AcoustID:** braucht einen API-Key (aus Umgebungsvariable oder Benutzerkonfiguration,
-  nie ins Repo) und `fpcalc`, das wie ffmpeg mitgeliefert wird.
+  Der Gesamtstatus der Warteschlange bleibt davon unberührt: der Job wird fertig und
+  trägt den Hinweis „MusicBrainz nicht erreichbar, Metadaten aus der Quelldatei übernommen.“
+- **Online-Suche:** `lookup.py` sucht nach Interpret/Titel der Tags, ohne Titel-Tag nach
+  dem Dateinamen, und liefert Treffer mit Trefferwert 0–100 zur Auswahl. Automatisch
+  übernommen (`convert --lookup`) wird nur der beste Treffer ab `AUTO_APPLY_SCORE` (90);
+  manuelle Werte und ein eigenes Cover haben Vorrang. Cover kommen vom Cover Art Archive
+  (Front, 500 px). Alle Anfragen laufen über den gemeinsamen `default_service()`, damit
+  das Limit auch bei parallelen Jobs gilt.
+- **AcoustID:** braucht einen API-Key und `fpcalc`, das wie ffmpeg mitgeliefert wird. Der
+  Key kommt aus der Umgebungsvariable `TONSPUR_ACOUSTID_KEY` (später zusätzlich aus der
+  Benutzerkonfiguration), nie ins Repo, nie in Logs, Ausgaben oder URLs (er steht nur im
+  POST-Body). Ohne Key läuft nur die Textsuche, ohne Fehler. Die Abfrage läuft direkt über
+  httpx, ohne pyacoustid.
 - **Parallelität:** mehrere ffmpeg-Prozesse gleichzeitig über `concurrent.futures`;
   Anzahl konfigurierbar, Standardwert orientiert sich an `os.cpu_count()`.
 - **Version:** einzige Quelle ist `pyproject.toml`. Die GUI liest sie über

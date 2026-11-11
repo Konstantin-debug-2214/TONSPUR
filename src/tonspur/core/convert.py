@@ -13,10 +13,16 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 
+from tonspur.core import lookup as online
 from tonspur.core import metadata
 from tonspur.core import normalize as loudness
 from tonspur.core.cover import Cover, embed_cover, load_image, read_cover
-from tonspur.core.errors import ConversionError, MetadataError, SettingsError
+from tonspur.core.errors import (
+    ConversionError,
+    LookupUnavailableError,
+    MetadataError,
+    SettingsError,
+)
 from tonspur.core.ffmpeg import Progress, ProgressCallback, run_ffmpeg
 from tonspur.core.formats import FORMATS, AudioFormat
 from tonspur.core.metadata import Tags
@@ -209,6 +215,44 @@ def _choose_cover(
     return None
 
 
+@dataclass(frozen=True)
+class _OnlineMetadata:
+    tags: Tags = Tags()
+    """Fields found online; None where the source's value stays."""
+    cover: Cover | None = None
+    notices: tuple[str, ...] = ()
+
+
+def _online_metadata(
+    source: Path, source_tags: Tags, want_cover: bool, cancel: threading.Event | None
+) -> _OnlineMetadata:
+    """Tags and cover of the best online match, if it is good enough.
+
+    Never fails because a service is unreachable: the source's metadata stays and a
+    notice says so. Raises CancelledError.
+    """
+    service = online.default_service()
+    try:
+        matches = service.search(source, source_tags, cancel=cancel)
+    except LookupUnavailableError as exc:
+        logger.warning("Online lookup for %s failed: %s", source, exc)
+        return _OnlineMetadata(notices=(online.UNAVAILABLE_NOTICE,))
+    if not matches or matches[0].score < online.AUTO_APPLY_SCORE:
+        return _OnlineMetadata(notices=(online.unmatched_notice(source.name),))
+
+    best = matches[0]
+    logger.info("Online match for %s: %s", source, best)
+    cover: Cover | None = None
+    notices: tuple[str, ...] = ()
+    if want_cover:
+        try:
+            cover = service.fetch_cover(best, cancel=cancel)
+        except LookupUnavailableError as exc:
+            logger.warning("Online cover for %s failed: %s", source, exc)
+            notices = (online.COVER_UNAVAILABLE_NOTICE,)
+    return _OnlineMetadata(tags=best.tags, cover=cover, notices=notices)
+
+
 # --- Conversion --------------------------------------------------------------
 
 
@@ -226,6 +270,7 @@ def convert(
     tags: Tags | None = None,
     cover_image: Path | None = None,
     source_cover: bool = True,
+    lookup: bool = False,
     on_progress: ProgressCallback | None = None,
     cancel: threading.Event | None = None,
     info: ProbeResult | None = None,
@@ -250,6 +295,11 @@ def convert(
     the source's values ("" clears a field). ``cover_image`` (JPEG or PNG) replaces
     the source's cover; ``source_cover=False`` writes none. WAV gets no cover, a
     notice naming the new file says so.
+
+    ``lookup`` searches the recording online (lookup.py) and, if the best match
+    reaches AUTO_APPLY_SCORE, uses its tags and cover in place of the source's;
+    ``tags`` and ``cover_image`` still win. If the search finds nothing reliable or
+    the service is unreachable, the source's metadata stays and a notice says so.
 
     ``info`` is an existing probe result of ``source``; without it the file is probed.
 
@@ -276,9 +326,17 @@ def convert(
     duration = expected_duration(info.duration, start, end, tempo)
     notices: list[str] = []
 
-    final_tags = _source_tags(source, info).merged(tags or Tags())
+    source_tags = _source_tags(source, info)
+    online_cover: Cover | None = None
+    if lookup:
+        want_cover = cover_image is None and source_cover
+        found = _online_metadata(source, source_tags, want_cover, cancel)
+        source_tags = source_tags.merged(found.tags)
+        online_cover = found.cover
+        notices += found.notices
+    final_tags = source_tags.merged(tags or Tags())
     lyrics = _source_lyrics(source, info)
-    picture = _choose_cover(source, info, cover_image, source_cover, cancel)
+    picture = online_cover or _choose_cover(source, info, cover_image, source_cover, cancel)
 
     progress = on_progress
     if normalize:
