@@ -191,3 +191,59 @@ def test_ctrl_c_cancels_and_cleans_up(
 
     assert "Abgebrochen" in capsys.readouterr().err
     assert sorted(sources[0].parent.iterdir()) == sorted(sources)
+
+
+# --- Edit options (Phase 3) --------------------------------------------------
+
+
+@pytest.mark.ffmpeg
+def test_convert_with_all_edit_options(
+    make_audio: Callable[..., Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = make_audio("Bearbeitet.wav", duration=6.0)
+    args = [
+        "convert", str(source), "-f", "wav",
+        "--start", "0:01", "--end", "5", "--tempo", "2,0", "--remove-vocals", "--normalize",
+    ]  # fmt: skip
+
+    assert cli.main(args) == cli.EXIT_OK
+
+    captured = capsys.readouterr()
+    output = Path(captured.out.strip())
+    assert probe(output).duration == pytest.approx(2.0, abs=0.05)
+    assert "Tempo 2.00×, Tonhöhe +12.0 Halbtöne" in captured.err
+    # The source is centre-only, so vocal removal leaves silence: a notice, no error.
+    assert "Hinweis:" in captured.err and "zu leise" in captured.err
+
+
+@pytest.mark.ffmpeg
+def test_remove_vocals_on_mono_is_a_notice(
+    make_audio: Callable[..., Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    mono = make_audio("Mono.wav", channels=1)
+
+    assert cli.main(["convert", str(mono), "-f", "mp3", "--remove-vocals"]) == cli.EXIT_OK
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "0 von 1 Datei konvertiert." in captured.err
+    assert "Hinweis: Gesangsentfernung braucht eine Stereoquelle" in captured.err
+
+
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        (["--tempo", "3"], "zwischen 0.50 und 2.00"),
+        (["--tempo", "schnell"], "keine Zahl"),
+        (["--start", "abc"], "ungültige Zeitangabe"),
+        (["--start", "0:10", "--end", "0:05"], "--end muss nach --start"),
+    ],
+)
+def test_invalid_edit_options(
+    extra: list[str], message: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main(["convert", "x.wav", "-f", "mp3", *extra])
+
+    assert exc_info.value.code == 2
+    assert message in capsys.readouterr().err

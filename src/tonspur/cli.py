@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from importlib.metadata import version
 from pathlib import Path
 
+from tonspur.core.convert import TEMPO_MAX, TEMPO_MIN, semitones
 from tonspur.core.errors import TonspurError
 from tonspur.core.formats import DEFAULT_QUALITY, FORMATS, QUALITY_LEVELS, AudioFormat
 from tonspur.core.jobs import (
@@ -20,6 +21,8 @@ from tonspur.core.jobs import (
     default_workers,
     expand_sources,
 )
+from tonspur.core.normalize import TARGET_LUFS, TARGET_TRUE_PEAK
+from tonspur.core.timecode import parse_time
 
 EXIT_OK = 0
 EXIT_ERROR = 1
@@ -84,7 +87,58 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="N",
         help=f"Anzahl paralleler Konvertierungen (Standard: {default_workers()})",
     )
+
+    edit = convert_parser.add_argument_group(
+        "Bearbeitung",
+        "Reihenfolge: Trimmen, Tempo, Gesangsentfernung, Normalisierung. "
+        "Gilt für alle angegebenen Dateien.",
+    )
+    edit.add_argument(
+        "--start",
+        type=_time,
+        metavar="ZEIT",
+        help="Startzeit, z. B. 41, 0:41 oder 1:02:03,5",
+    )
+    edit.add_argument("--end", type=_time, metavar="ZEIT", help="Endzeit (Format wie --start)")
+    edit.add_argument(
+        "--tempo",
+        type=_tempo,
+        default=1.0,
+        metavar="FAKTOR",
+        help=f"Tape-Effekt von {TEMPO_MIN:.2f} bis {TEMPO_MAX:.2f}: Tempo und Tonhöhe "
+        "ändern sich gemeinsam (Standard: 1.00)",
+    )
+    edit.add_argument(
+        "--remove-vocals",
+        action="store_true",
+        help="Gesang entfernen (Mitte auslöschen, nur Stereo)",
+    )
+    edit.add_argument(
+        "--normalize",
+        action="store_true",
+        help=f"Lautstärke normalisieren auf {TARGET_LUFS:g} LUFS, "
+        f"True Peak {TARGET_TRUE_PEAK:g} dBTP (EBU R128, zwei Durchgänge)",
+    )
     return parser
+
+
+def _time(text: str) -> float:
+    try:
+        return parse_time(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
+
+
+def _tempo(text: str) -> float:
+    try:
+        value = float(text.replace(",", "."))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"keine Zahl: {text}") from None
+    if not TEMPO_MIN <= value <= TEMPO_MAX:
+        raise argparse.ArgumentTypeError(
+            f"muss zwischen {TEMPO_MIN:.2f} und {TEMPO_MAX:.2f} liegen"
+        )
+    return value
 
 
 def _positive_int(text: str) -> int:
@@ -142,7 +196,24 @@ def _run_convert(args: argparse.Namespace, parser: argparse.ArgumentParser) -> i
         print("Fehler: Keine Mediendateien gefunden.", file=sys.stderr)
         return EXIT_ERROR
 
-    settings = ExportSettings(format=fmt, quality=args.quality, out_dir=args.out)
+    if args.start is not None and args.end is not None and args.end <= args.start:
+        parser.error("--end muss nach --start liegen.")
+
+    settings = ExportSettings(
+        format=fmt,
+        quality=args.quality,
+        out_dir=args.out,
+        start=args.start,
+        end=args.end,
+        tempo=args.tempo,
+        remove_vocals=args.remove_vocals,
+        normalize=args.normalize,
+    )
+    if settings.tempo != 1.0:
+        print(
+            f"Tempo {settings.tempo:.2f}×, Tonhöhe {semitones(settings.tempo):+.1f} Halbtöne",
+            file=sys.stderr,
+        )
     progress = _ProgressLine()
     with JobQueue(max_workers=args.jobs, on_status=progress.update) as queue:
         try:
@@ -159,21 +230,24 @@ def _run_convert(args: argparse.Namespace, parser: argparse.ArgumentParser) -> i
         jobs = queue.jobs()
     progress.clear()
 
-    done = [job for job in jobs if job.state is JobState.DONE]
+    converted = [job for job in jobs if job.state is JobState.DONE and job.output is not None]
     failed = [job for job in jobs if job.state is not JobState.DONE]
-    for job in done:
+    for job in converted:
         print(job.output)
 
-    if not failed:
-        print(f"Fertig: {_files(len(done))} konvertiert.", file=sys.stderr)
-        return EXIT_OK
-    print(
-        f"Fertig: {len(done)} von {_files(len(jobs))} konvertiert, {len(failed)} Fehler:",
-        file=sys.stderr,
-    )
+    if not failed and len(converted) == len(jobs):
+        print(f"Fertig: {_files(len(converted))} konvertiert.", file=sys.stderr)
+    else:
+        summary = f"Fertig: {len(converted)} von {_files(len(jobs))} konvertiert"
+        if failed:
+            summary += f", {len(failed)} Fehler"
+        print(summary + ".", file=sys.stderr)
     for job in failed:
-        print(f"  {job.source.name} – {job.error or 'nicht konvertiert'}", file=sys.stderr)
-    return EXIT_ERROR
+        print(f"  Fehler: {job.source.name} – {job.error or 'nicht konvertiert'}", file=sys.stderr)
+    for job in jobs:
+        for notice in job.notices:
+            print(f"  Hinweis: {notice}", file=sys.stderr)
+    return EXIT_ERROR if failed else EXIT_OK
 
 
 def _use_utf8_output() -> None:

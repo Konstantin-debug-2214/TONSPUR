@@ -350,7 +350,7 @@ def test_conversion_error_marks_only_that_job(
     sources = [make_audio(f"Lied {i}.wav") for i in range(4)]
     original_convert = jobs_module.convert
 
-    def convert(source: Path, *args: Any, **kwargs: Any) -> Path:
+    def convert(source: Path, *args: Any, **kwargs: Any) -> object:
         if source == sources[1]:
             raise FfmpegError("ffmpeg ist fehlgeschlagen (Code 1).", returncode=1)
         if source == sources[2]:
@@ -405,3 +405,56 @@ def test_cancel_from_callback_does_not_deadlock(
     queue.add([tmp_path / "fehlt.wav"], MP3)
     assert queue.wait(timeout=10)
     assert calls.is_set()
+
+
+# --- Edit settings (Phase 3) -------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        ExportSettings(AudioFormat.MP3, tempo=3.0),
+        ExportSettings(AudioFormat.MP3, start=5.0, end=2.0),
+        ExportSettings(AudioFormat.MP3, start=-1.0),
+    ],
+)
+def test_invalid_edit_settings_rejected_on_add(
+    queue_factory: Callable[..., JobQueue], settings: ExportSettings
+) -> None:
+    queue = queue_factory(max_workers=1)
+    with pytest.raises(SettingsError):
+        queue.add([Path("x.wav")], settings)
+
+
+@pytest.mark.ffmpeg
+def test_edit_settings_reach_the_conversion(
+    make_audio: Callable[..., Path], queue_factory: Callable[..., JobQueue]
+) -> None:
+    source = make_audio(duration=6.0)
+    settings = ExportSettings(AudioFormat.FLAC, start=1.0, end=5.0, tempo=2.0, normalize=True)
+    queue = queue_factory(max_workers=1)
+
+    run_queue(queue, [source], settings)
+
+    (job,) = queue.jobs()
+    assert job.state is JobState.DONE and job.output is not None
+    duration = probe(job.output).duration
+    assert duration == pytest.approx(2.0, abs=0.05)
+
+
+@pytest.mark.ffmpeg
+def test_mono_vocal_removal_finishes_with_notice(
+    make_audio: Callable[..., Path], queue_factory: Callable[..., JobQueue]
+) -> None:
+    mono = make_audio("Mono.wav", channels=1)
+    stereo = make_audio("Stereo.wav")
+    queue = queue_factory(max_workers=2)
+
+    run_queue(queue, [mono, stereo], ExportSettings(AudioFormat.MP3, remove_vocals=True))
+
+    jobs = {job.source: job for job in queue.jobs()}
+    assert jobs[mono].state is JobState.DONE
+    assert jobs[mono].output is None
+    assert len(jobs[mono].notices) == 1 and "mono" in jobs[mono].notices[0]
+    assert jobs[stereo].output is not None and jobs[stereo].notices == ()
+    assert queue.status().phase is QueuePhase.DONE

@@ -24,12 +24,18 @@ def _ffmpeg_available() -> bool:
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    if _ffmpeg_available():
-        return
-    skip = pytest.mark.skip(reason="ffmpeg/ffprobe nicht gefunden (vendor/ oder PATH)")
-    for item in items:
-        if "ffmpeg" in item.keywords:
-            item.add_marker(skip)
+    # Online tests only run when the -m expression names them (uv run pytest -m online).
+    if "online" not in (config.option.markexpr or ""):
+        skip_online = pytest.mark.skip(reason="Online-Test, nur mit -m online")
+        for item in items:
+            if "online" in item.keywords:
+                item.add_marker(skip_online)
+
+    if not _ffmpeg_available():
+        skip_ffmpeg = pytest.mark.skip(reason="ffmpeg/ffprobe nicht gefunden (vendor/ oder PATH)")
+        for item in items:
+            if "ffmpeg" in item.keywords:
+                item.add_marker(skip_ffmpeg)
 
 
 def _run_ffmpeg(args: Sequence[str | Path]) -> None:
@@ -51,7 +57,9 @@ def make_audio(media_dir: Path) -> Callable[..., Path]:
 
     With ``cover=True`` a small red PNG is embedded as attached picture
     (works for MP3, FLAC and M4A). ``codec_args`` are passed to the encoder,
-    e.g. ``["-c:a", "pcm_s24le"]`` for a 24-bit WAV.
+    e.g. ``["-c:a", "pcm_s24le"]`` for a 24-bit WAV. ``lavfi`` replaces the sine
+    source with any lavfi filtergraph (its output label must be ``[out0]`` if the
+    graph has labels).
     """
 
     def make(
@@ -64,14 +72,11 @@ def make_audio(media_dir: Path) -> Callable[..., Path]:
         tags: dict[str, str] | None = None,
         cover: bool = False,
         codec_args: Sequence[str] = (),
+        lavfi: str | None = None,
     ) -> Path:
         target = media_dir / name
-        args: list[str | Path] = [
-            "-f",
-            "lavfi",
-            "-i",
-            f"sine=frequency={frequency}:duration={duration}:sample_rate={sample_rate}",
-        ]
+        graph = lavfi or f"sine=frequency={frequency}:duration={duration}:sample_rate={sample_rate}"
+        args: list[str | Path] = ["-f", "lavfi", "-i", graph]
         if cover:
             picture = media_dir / f"{target.stem} Cover.png"
             _run_ffmpeg(["-f", "lavfi", "-i", "color=c=red:size=64x64", "-frames:v", "1", picture])

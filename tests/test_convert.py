@@ -29,6 +29,14 @@ EXPECTED_CODEC = {
 SOURCE_SUFFIXES = [".wav", ".mp3", ".m4a", ".ogg", ".flac"]
 
 
+def convert_file(source: Path, fmt: AudioFormat, **kwargs: Any) -> Path:
+    """convert() for cases that must produce a file without notices."""
+    result = convert(source, fmt, **kwargs)
+    assert result.output is not None
+    assert result.notices == ()
+    return result.output
+
+
 # --- Paths and name conflicts (no ffmpeg needed) -----------------------------
 
 
@@ -79,7 +87,7 @@ def test_missing_source_raises_probe_error(tmp_path: Path) -> None:
 def test_format_matrix(make_audio: Callable[..., Path], suffix: str, fmt: AudioFormat) -> None:
     source = make_audio(f"Quelle Ä{suffix}", duration=2.0, sample_rate=44100)
 
-    result = convert(source, fmt)
+    result = convert_file(source, fmt)
 
     assert result.suffix == FORMATS[fmt].extension
     assert result.parent == source.parent
@@ -99,7 +107,7 @@ def test_format_matrix(make_audio: Callable[..., Path], suffix: str, fmt: AudioF
 @pytest.mark.ffmpeg
 @pytest.mark.parametrize("quality", [128, 192, 320])
 def test_mp3_bitrate_follows_quality(make_audio: Callable[..., Path], quality: int) -> None:
-    result = convert(make_audio(), AudioFormat.MP3, quality=quality)
+    result = convert_file(make_audio(), AudioFormat.MP3, quality=quality)
 
     info = probe(result)
     assert info.audio is not None
@@ -112,7 +120,7 @@ def test_mp3_bitrate_follows_quality(make_audio: Callable[..., Path], quality: i
 def test_lossy_mono_works_at_every_quality(
     make_audio: Callable[..., Path], fmt: AudioFormat, quality: int
 ) -> None:
-    result = convert(make_audio("Mono.wav", channels=1), fmt, quality=quality)
+    result = convert_file(make_audio("Mono.wav", channels=1), fmt, quality=quality)
 
     info = probe(result)
     assert info.audio is not None and info.audio.channels == 1
@@ -120,7 +128,7 @@ def test_lossy_mono_works_at_every_quality(
 
 @pytest.mark.ffmpeg
 def test_surround_to_mp3_is_downmixed(make_audio: Callable[..., Path]) -> None:
-    result = convert(make_audio("Surround.wav", channels=6), AudioFormat.MP3)
+    result = convert_file(make_audio("Surround.wav", channels=6), AudioFormat.MP3)
 
     info = probe(result)
     assert info.audio is not None and info.audio.channels == 2
@@ -131,7 +139,7 @@ def test_surround_to_mp3_is_downmixed(make_audio: Callable[..., Path]) -> None:
 def test_lossless_keeps_24_bit(make_audio: Callable[..., Path], fmt: AudioFormat) -> None:
     source = make_audio("Hochaufgelöst.wav", codec_args=["-c:a", "pcm_s24le"])
 
-    result = convert(source, fmt, out_dir=source.parent / "Ausgabe")
+    result = convert_file(source, fmt, out_dir=source.parent / "Ausgabe")
 
     info = probe(result)
     assert info.audio is not None and info.audio.bits_per_sample == 24
@@ -139,7 +147,7 @@ def test_lossless_keeps_24_bit(make_audio: Callable[..., Path], fmt: AudioFormat
 
 @pytest.mark.ffmpeg
 def test_flac_from_lossy_source_is_16_bit(make_audio: Callable[..., Path]) -> None:
-    result = convert(make_audio("Verlustbehaftet.mp3"), AudioFormat.FLAC)
+    result = convert_file(make_audio("Verlustbehaftet.mp3"), AudioFormat.FLAC)
 
     info = probe(result)
     assert info.audio is not None and info.audio.bits_per_sample == 16
@@ -153,7 +161,7 @@ def test_flac_from_lossy_source_is_16_bit(make_audio: Callable[..., Path]) -> No
 def test_extract_audio_from_video(make_video: Callable[..., Path], fmt: AudioFormat) -> None:
     video = make_video("Urlaub Ü.mp4", duration=2.0)
 
-    result = convert(video, fmt)
+    result = convert_file(video, fmt)
 
     assert result.name == f"Urlaub Ü{FORMATS[fmt].extension}"
     info = probe(result)
@@ -180,8 +188,8 @@ def test_existing_target_is_never_overwritten(make_audio: Callable[..., Path]) -
     existing = source.with_name("Song.mp3")
     existing.write_bytes(b"do not touch")
 
-    first = convert(source, AudioFormat.MP3)
-    second = convert(source, AudioFormat.MP3)
+    first = convert_file(source, AudioFormat.MP3)
+    second = convert_file(source, AudioFormat.MP3)
 
     assert first.name == "Song (1).mp3"
     assert second.name == "Song (2).mp3"
@@ -193,7 +201,7 @@ def test_existing_target_is_never_overwritten(make_audio: Callable[..., Path]) -
 def test_out_dir_is_created(make_audio: Callable[..., Path], tmp_path: Path) -> None:
     out_dir = tmp_path / "Neuer Ordner" / "Ünterordner"
 
-    result = convert(make_audio(), AudioFormat.OGG, out_dir=out_dir)
+    result = convert_file(make_audio(), AudioFormat.OGG, out_dir=out_dir)
 
     assert result.parent == out_dir
     assert result.is_file()

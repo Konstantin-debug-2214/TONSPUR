@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 
-from tonspur.core.convert import convert
+from tonspur.core.convert import check_edit, convert
 from tonspur.core.errors import CancelledError, ConversionError, TonspurError
 from tonspur.core.ffmpeg import Progress
 from tonspur.core.formats import FORMATS, INPUT_EXTENSIONS, AudioFormat
@@ -70,6 +70,20 @@ class ExportSettings:
     """kbit/s for lossy formats (None = default), must be None for WAV and FLAC."""
     out_dir: Path | None = None
     """Target folder; None = next to the source file."""
+    start: float | None = None
+    """Trim start in seconds of the source; None = from the beginning."""
+    end: float | None = None
+    """Trim end in seconds of the source; None = to the end."""
+    tempo: float = 1.0
+    """Tape effect 0.5-2.0: speed and pitch change together."""
+    remove_vocals: bool = False
+    normalize: bool = False
+    """Loudness normalisation to normalize.TARGET_LUFS."""
+
+    def validate(self) -> None:
+        """Raise SettingsError for settings that are invalid for every file."""
+        FORMATS[self.format].check_quality(self.quality)
+        check_edit(self.start, self.end, self.tempo)
 
 
 class JobState(StrEnum):
@@ -95,8 +109,11 @@ class JobSnapshot:
     """0..1 within the current conversion."""
     info: ProbeResult | None
     output: Path | None
+    """The new file; None while not done, or if a notice explains why none was written."""
     error: str | None
     """User-facing message when state is FAILED."""
+    notices: tuple[str, ...] = ()
+    """User-facing hints of a finished job (no error), e.g. vocal removal on mono."""
 
 
 class QueuePhase(StrEnum):
@@ -155,6 +172,7 @@ class _Job:
     info: ProbeResult | None = None
     output: Path | None = None
     error: str | None = None
+    notices: tuple[str, ...] = ()
     cancel: threading.Event = field(default_factory=threading.Event)
     future: Future[None] | None = None
 
@@ -168,6 +186,7 @@ class _Job:
             info=self.info,
             output=self.output,
             error=self.error,
+            notices=self.notices,
         )
 
 
@@ -241,7 +260,7 @@ class JobQueue:
 
         Raises SettingsError right away if ``settings`` are invalid.
         """
-        FORMATS[settings.format].check_quality(settings.quality)
+        settings.validate()
         with self._lock:
             self._ensure_open()
             new_jobs = []
@@ -276,6 +295,7 @@ class JobQueue:
                 job.progress = 0.0
                 job.output = None
                 job.error = None
+                job.notices = ()
                 job.cancel = threading.Event()
                 self._run_ids.append(job.id)
                 self._converting += 1
@@ -356,18 +376,25 @@ class JobQueue:
             return
 
         output: Path | None = None
+        notices: tuple[str, ...] = ()
         state = JobState.FAILED
         error: str | None = None
         try:
-            output = convert(
+            result = convert(
                 source,
                 settings.format,
                 quality=settings.quality,
                 out_dir=settings.out_dir,
+                start=settings.start,
+                end=settings.end,
+                tempo=settings.tempo,
+                remove_vocals=settings.remove_vocals,
+                normalize=settings.normalize,
                 on_progress=lambda progress: self._on_progress(job_id, progress),
                 cancel=cancel,
                 info=info,
             )
+            output, notices = result.output, result.notices
             state = JobState.DONE
         except CancelledError:
             state = JobState.CANCELLED
@@ -382,6 +409,7 @@ class JobQueue:
             job.state = state
             job.output = output
             job.error = error
+            job.notices = notices
             job.progress = 1.0 if state is JobState.DONE else 0.0
             self._finish_conversion_locked()
         self._notify([job_id])

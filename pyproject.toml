@@ -72,9 +72,12 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# -n auto: run tests in parallel (pytest-xdist); -n 0 for a serial run, e.g. when debugging
-addopts = "-m 'not online' -n auto"
+# -n auto: run tests in parallel (pytest-xdist); -n 0 for a serial run, e.g. when debugging.
+# Online tests are skipped in tests/conftest.py unless -m selects them, so that
+# -m "not slow" on the command line does not switch them on.
+addopts = "-n auto"
 markers = [
     "ffmpeg: benötigt ffmpeg/ffprobe (wird übersprungen, wenn nicht gefunden)",
     "online: echter Netzwerkzugriff, nur mit -m online",
+    "slow: teure Kombinationen (v. a. Normalisierung); zwischendurch mit -m \"not slow\" auslassen",
 ]

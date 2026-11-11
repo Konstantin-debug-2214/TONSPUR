@@ -9,12 +9,14 @@ nur für die Metadaten- und Cover-Suche (MusicBrainz, AcoustID, Cover Art Archiv
 - `uv sync` – Umgebung und Abhängigkeiten installieren
 - `uv run tonspur-gui` – GUI starten
 - `uv run tonspur --help` – CLI
-- `uv run pytest` – Tests (ohne Online-Tests, parallel; `-n 0` für einen seriellen Lauf)
+- `uv run pytest` – alle Tests (ohne Online-Tests, parallel; `-n 0` für einen seriellen Lauf)
+- `uv run pytest -m "not slow"` – schneller Lauf ohne die teuren Kombinationen
 - `uv run ruff check --fix . && uv run ruff format .` – Lint und Format
 - `uv run mypy` – Typprüfung
 
 Nach jeder Änderung ruff, mypy und pytest laufen lassen und alle Fehler beheben,
-bevor du die Aufgabe als erledigt meldest.
+bevor du die Aufgabe als erledigt meldest. Zwischendurch genügt
+`uv run pytest -m "not slow"`; vor jedem Commit läuft der volle `uv run pytest`.
 
 ## Vorgehen
 
@@ -50,7 +52,7 @@ src/tonspur/
 | `probe.py` | ffprobe auswerten: Streams, Dauer, Tags, eingebettetes Cover |
 | `formats.py` | Zielformate und Qualitätsstufen als Daten (Codec, Container, Bitrate/Qualität) |
 | `convert.py` | Extraktion, Konvertierung, Trimmen, Tape-Effekt, Gesangsentfernung als Filterkette |
-| `normalize.py` | Lautheit nach EBU R128, zweistufig mit `loudnorm` (messen, dann mit Messwerten anwenden) |
+| `normalize.py` | Lautheit nach EBU R128, zweistufig: mit `loudnorm` messen, dann eine konstante Verstärkung per `volume`, begrenzt durch den True Peak |
 | `jobs.py` | Job-Queue, parallele Ausführung, Fortschritt, Abbruch, Gesamtstatus der Warteschlange |
 | `waveform.py` | Pegelspitzen für die Wellenform aus dekodiertem Audio berechnen |
 | `preview.py` | Vorschau-Audio als PCM mit derselben Filterkette wie der Export (Wiedergabe macht die GUI) |
@@ -62,6 +64,11 @@ src/tonspur/
 
 - **Filterkette:** Trimmen → Tape-Effekt → Gesangsentfernung → Normalisierung.
   Die `loudnorm`-Messung läuft auf dem bereits bearbeiteten Signal, nicht auf der Quelle.
+- **Normalisierung verändert nie die Dynamik:** angewendet wird nur eine konstante
+  Verstärkung per `volume`, nicht `loudnorm` im zweiten Durchgang (das komprimiert
+  trotz `linear=true` still, wenn die Spitzen das Ziel verhindern oder der gemessene
+  Dynamikumfang 0 ist). Würden die Spitzen −1 dBTP überschreiten, bleibt die Datei
+  leiser als −14 LUFS und der Aufrufer bekommt einen Hinweis.
 - **Tape-Effekt:** Tempo und Tonhöhe ändern sich gemeinsam:
   `asetrate=<rate*faktor>,aresample=<rate>`. Nicht `atempo` verwenden, das hält die
   Tonhöhe. Gilt für Vorschau und Export. Bereich 0,50–2,00×.
@@ -113,7 +120,10 @@ src/tonspur/
 - Tests, die ffmpeg brauchen, tragen den Marker `ffmpeg` und werden übersprungen,
   wenn es nicht gefunden wird.
 - Netzwerkaufrufe werden gemockt. Echte Online-Tests tragen den Marker `online` und
-  laufen nur mit `uv run pytest -m online`.
+  laufen nur mit `uv run pytest -m online` (übersprungen in `tests/conftest.py`, solange
+  `-m` sie nicht nennt).
+- Teure Kombinationen tragen den Marker `slow`. Von jeder Prüfung bleibt mindestens
+  ein Fall ohne `slow`, damit der schnelle Lauf jedes Verhalten einmal abdeckt.
 - Layout-Prüfung: Fenster mit `QWidget.grab()` als PNG speichern und mit den
   Referenzbildern in `docs/design/` vergleichen, auch mit `QT_SCALE_FACTOR=1.5`.
 
@@ -125,8 +135,13 @@ vorbauen.
 
 ## Offene Entscheidungen
 
-- Zielpegel der Normalisierung: EBU R128 (−23 LUFS) oder musiküblich −14 bis −16 LUFS.
-  Bis zur Entscheidung als Konstante in `normalize.py` und nicht von dir aus festlegen.
+Derzeit keine.
+
+### Erledigt
+
+- Zielpegel der Normalisierung (entschieden am 11.11.2026): −14 LUFS integriert,
+  True Peak −1 dBTP, Messung nach EBU R128 mit `loudnorm`. Steht als Konstanten
+  `TARGET_LUFS` und `TARGET_TRUE_PEAK` in `normalize.py`.
 
 ## Nicht im Umfang
 

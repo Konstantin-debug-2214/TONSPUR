@@ -1,17 +1,46 @@
-"""Extract audio from videos and convert between audio formats."""
+"""Extract audio from videos and convert between audio formats.
+
+Edits run as one ffmpeg filter chain in this order:
+trim -> tape effect -> vocal removal -> loudness normalisation.
+"""
 
 import contextlib
 import itertools
 import logging
+import math
 import threading
+from dataclasses import dataclass
 from pathlib import Path
 
-from tonspur.core.errors import ConversionError
-from tonspur.core.ffmpeg import ProgressCallback, run_ffmpeg
+from tonspur.core import normalize as loudness
+from tonspur.core.errors import ConversionError, SettingsError
+from tonspur.core.ffmpeg import Progress, ProgressCallback, run_ffmpeg
 from tonspur.core.formats import FORMATS, AudioFormat
 from tonspur.core.probe import ProbeResult, probe
+from tonspur.core.timecode import format_time
 
 logger = logging.getLogger(__name__)
+
+TEMPO_MIN = 0.5
+TEMPO_MAX = 2.0
+
+# Used for the tape effect if ffprobe reports no sample rate.
+_FALLBACK_SAMPLE_RATE = 44100
+
+# Centre cancellation: both channels get (L - R) / 2. Halving keeps L - R from clipping;
+# both channels stay in phase, so the result does not vanish on mono playback.
+VOCAL_REMOVAL_FILTER = "pan=stereo|c0=0.5*c0-0.5*c1|c1=0.5*c0-0.5*c1"
+
+
+@dataclass(frozen=True)
+class ConvertResult:
+    output: Path | None
+    """The new file, or None if nothing was written (see notices)."""
+    notices: tuple[str, ...] = ()
+    """User-facing hints, e.g. why vocal removal was not possible."""
+
+
+# --- Paths -------------------------------------------------------------------
 
 
 def target_path(source: Path, fmt: AudioFormat, out_dir: Path | None = None) -> Path:
@@ -39,22 +68,142 @@ def reserve_unique_path(path: Path) -> Path:
     raise AssertionError("unreachable")
 
 
+# --- Edit settings and filter chain ------------------------------------------
+
+
+def semitones(tempo: float) -> float:
+    """Pitch change of the tape effect in semitones (2.0x = +12)."""
+    return 12 * math.log2(tempo)
+
+
+def check_edit(start: float | None, end: float | None, tempo: float) -> None:
+    """Validate trim times and tempo without knowing the file. Raises SettingsError."""
+    if not math.isfinite(tempo) or not TEMPO_MIN <= tempo <= TEMPO_MAX:
+        raise SettingsError("Das Tempo muss zwischen 0,50× und 2,00× liegen.")
+    if start is not None and (not math.isfinite(start) or start < 0):
+        raise SettingsError("Die Startzeit darf nicht negativ sein.")
+    if end is not None and (not math.isfinite(end) or end <= (start or 0.0)):
+        raise SettingsError("Die Endzeit muss nach der Startzeit liegen.")
+
+
+def resolve_trim(
+    start: float | None, end: float | None, duration: float | None, name: str
+) -> tuple[float | None, float | None]:
+    """Normalise trim times for a file of ``duration`` seconds.
+
+    A start of 0 and an end at or beyond the file end mean "no trim" on that side.
+    Raises SettingsError if the start lies beyond the end of the file.
+    """
+    start = start or None
+    if duration is not None:
+        if start is not None and start >= duration:
+            raise SettingsError(
+                f"Die Startzeit {format_time(start)} liegt hinter dem Ende von {name} "
+                f"({format_time(duration)})."
+            )
+        if end is not None and end >= duration:
+            end = None
+    return start, end
+
+
+def expected_duration(
+    duration: float | None, start: float | None, end: float | None, tempo: float
+) -> float | None:
+    """Length of the result in seconds after trimming and the tape effect."""
+    if duration is None:
+        return None
+    length = (end if end is not None else duration) - (start or 0.0)
+    return max(length, 0.0) / tempo
+
+
+def build_filters(
+    *,
+    sample_rate: int,
+    start: float | None = None,
+    end: float | None = None,
+    tempo: float = 1.0,
+    remove_vocals: bool = False,
+) -> list[str]:
+    """Filter chain for trim, tape effect and vocal removal (normalisation is added
+    by convert after measuring). Shared with the preview later on."""
+    filters: list[str] = []
+    if start or end is not None:
+        bounds = []
+        if start:
+            bounds.append(f"start={start:.6f}")
+        if end is not None:
+            bounds.append(f"end={end:.6f}")
+        filters += [f"atrim={':'.join(bounds)}", "asetpts=PTS-STARTPTS"]
+    if tempo != 1.0:
+        # Tape effect: playing faster raises the pitch, as on a tape machine.
+        # Deliberately not atempo, which keeps the pitch.
+        filters += [f"asetrate={round(sample_rate * tempo)}", f"aresample={sample_rate}"]
+    if remove_vocals:
+        filters.append(VOCAL_REMOVAL_FILTER)
+    return filters
+
+
+def _vocal_notice(name: str, channels: int | None) -> str:
+    what = "mono" if channels == 1 else f"hat {channels or 'unbekannt viele'} Kanäle"
+    return (
+        f"Gesangsentfernung braucht eine Stereoquelle, {name} {what}. "
+        "Die Datei wurde nicht konvertiert."
+    )
+
+
+def _scaled(
+    callback: ProgressCallback | None, offset: float, scale: float, *, final: bool
+) -> ProgressCallback | None:
+    """Map a pass's progress onto a part of the overall 0..1 range."""
+    if callback is None:
+        return None
+
+    def report(progress: Progress) -> None:
+        fraction = None if progress.fraction is None else offset + scale * progress.fraction
+        callback(
+            Progress(
+                processed=progress.processed,
+                fraction=fraction,
+                speed=progress.speed,
+                done=progress.done and final,
+            )
+        )
+
+    return report
+
+
+# --- Conversion --------------------------------------------------------------
+
+
 def convert(
     source: Path,
     fmt: AudioFormat,
     *,
     quality: int | None = None,
     out_dir: Path | None = None,
+    start: float | None = None,
+    end: float | None = None,
+    tempo: float = 1.0,
+    remove_vocals: bool = False,
+    normalize: bool = False,
     on_progress: ProgressCallback | None = None,
     cancel: threading.Event | None = None,
     info: ProbeResult | None = None,
-) -> Path:
+) -> ConvertResult:
     """Convert the first audio stream of ``source`` (audio or video) to ``fmt``.
 
     ``quality`` is in kbit/s for lossy formats (default DEFAULT_QUALITY) and must be
     None for WAV and FLAC. The result goes to ``out_dir`` (created if missing) or
     next to the source; an existing file is never overwritten, the name gets
-    " (1)", " (2)", ... instead. Returns the path of the new file.
+    " (1)", " (2)", ... instead.
+
+    Edits, applied in this order: ``start``/``end`` trim in seconds of the source,
+    ``tempo`` 0.5-2.0 changes speed and pitch together, ``remove_vocals`` cancels
+    the centre of stereo sources, ``normalize`` brings the edited signal to
+    TARGET_LUFS in two passes with one constant gain; if the peaks would exceed
+    TARGET_TRUE_PEAK, it stays quieter and a notice says so (normalize.py).
+    Vocal removal on a non-stereo source writes no file
+    and returns a notice instead.
 
     ``info`` is an existing probe result of ``source``; without it the file is probed.
 
@@ -62,12 +211,45 @@ def convert(
     """
     spec = FORMATS[fmt]
     spec.check_quality(quality)
+    check_edit(start, end, tempo)
 
     if info is None:
         info = probe(source)
     stream = info.audio
     if stream is None:
         raise ConversionError(f"{source.name} enthält keine Tonspur.")
+    if remove_vocals and stream.channels != 2:
+        return ConvertResult(output=None, notices=(_vocal_notice(source.name, stream.channels),))
+
+    start, end = resolve_trim(start, end, info.duration, source.name)
+    sample_rate = stream.sample_rate or _FALLBACK_SAMPLE_RATE
+    filters = build_filters(
+        sample_rate=sample_rate, start=start, end=end, tempo=tempo, remove_vocals=remove_vocals
+    )
+    duration = expected_duration(info.duration, start, end, tempo)
+    notices: list[str] = []
+
+    progress = on_progress
+    if normalize:
+        measurement = loudness.measure(
+            source,
+            stream_index=stream.index,
+            filters=filters,
+            duration=duration,
+            on_progress=_scaled(on_progress, 0.0, 0.5, final=False),
+            cancel=cancel,
+        )
+        if measurement.is_silent:
+            notices.append(
+                f"{source.name} ist nach der Bearbeitung zu leise zum Normalisieren, "
+                "die Lautstärke bleibt unverändert."
+            )
+        else:
+            plan = loudness.plan_gain(measurement)
+            filters.append(plan.filter)
+            if plan.limited_by_peak:
+                notices.append(loudness.limit_notice(source.name, plan))
+        progress = _scaled(on_progress, 0.5, 0.5, final=True)
 
     directory = out_dir if out_dir is not None else source.parent
     try:
@@ -76,11 +258,10 @@ def convert(
     except OSError as exc:
         raise ConversionError(f"Zielordner {directory} ist nicht beschreibbar: {exc}") from exc
 
-    args: list[str | Path] = [
-        "-i",
-        source,
-        "-map",
-        f"0:{stream.index}",
+    args: list[str | Path] = ["-i", source, "-map", f"0:{stream.index}"]
+    if filters:
+        args += ["-af", ",".join(filters)]
+    args += [
         *spec.encoder_args(quality, stream.bits_per_sample),
         *spec.muxer_args,
         "-f",
@@ -89,16 +270,10 @@ def convert(
     ]
     logger.info("Converting %s -> %s", source, target)
     try:
-        run_ffmpeg(
-            args,
-            duration=info.duration,
-            on_progress=on_progress,
-            cancel=cancel,
-            output=target,
-        )
+        run_ffmpeg(args, duration=duration, on_progress=progress, cancel=cancel, output=target)
     except BaseException:
         # run_ffmpeg removes the output itself, except when it never started.
         with contextlib.suppress(OSError):
             target.unlink(missing_ok=True)
         raise
-    return target
+    return ConvertResult(output=target, notices=tuple(notices))
