@@ -16,9 +16,11 @@ from enum import StrEnum
 from pathlib import Path
 
 from tonspur.core.convert import check_edit, convert
+from tonspur.core.cover import load_image
 from tonspur.core.errors import CancelledError, ConversionError, TonspurError
 from tonspur.core.ffmpeg import Progress
 from tonspur.core.formats import FORMATS, INPUT_EXTENSIONS, AudioFormat
+from tonspur.core.metadata import Tags, check_tags
 from tonspur.core.probe import ProbeResult, probe
 
 logger = logging.getLogger(__name__)
@@ -79,11 +81,20 @@ class ExportSettings:
     remove_vocals: bool = False
     normalize: bool = False
     """Loudness normalisation to normalize.TARGET_LUFS."""
+    tags: Tags = Tags()
+    """Manual tags; fields that are not None replace the source's ("" clears)."""
+    cover_image: Path | None = None
+    """Own cover (JPEG or PNG) instead of the source's."""
+    source_cover: bool = True
+    """Carry over the source's cover (ignored if cover_image is set)."""
 
     def validate(self) -> None:
         """Raise SettingsError for settings that are invalid for every file."""
         FORMATS[self.format].check_quality(self.quality)
         check_edit(self.start, self.end, self.tempo)
+        check_tags(self.tags)
+        if self.cover_image is not None:
+            load_image(self.cover_image)
 
 
 class JobState(StrEnum):
@@ -390,6 +401,9 @@ class JobQueue:
                 tempo=settings.tempo,
                 remove_vocals=settings.remove_vocals,
                 normalize=settings.normalize,
+                tags=settings.tags,
+                cover_image=settings.cover_image,
+                source_cover=settings.source_cover,
                 on_progress=lambda progress: self._on_progress(job_id, progress),
                 cancel=cancel,
                 info=info,

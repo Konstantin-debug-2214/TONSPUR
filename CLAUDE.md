@@ -80,9 +80,16 @@ src/tonspur/
 - **Gesangsentfernung:** Center-Kanal-Auslöschung (L−R) per `pan`-Filter. Nur für
   Stereoquellen; bei Mono einen Hinweis zurückgeben statt eines Ergebnisses.
   Keine KI-basierte Stem-Trennung.
+- **Tags:** Interpret, Titel, Album, Jahr und Cover der Quelle werden beim Konvertieren
+  übernommen, auch aus Videos. Gelesen wird mit mutagen, was mutagen nicht kennt (MKV,
+  INFO-Chunk von WAV) kommt aus ffprobe. Manuelle Werte ersetzen einzelne Felder, ein
+  leerer Wert löscht das Feld. ffmpeg kopiert keine Metadaten selbst (`-map_metadata -1`),
+  sonst landen Container-Reste wie `major_brand` in der Datei; nur Albuminterpret,
+  Genre, Track, CD, Komponist und der unsynchronisierte Liedtext (ID3 `USLT`, Vorbis
+  `LYRICS`, MP4 `©lyr`, per mutagen) werden zusätzlich durchgereicht. Kommentare nicht.
 - **Cover:** einbetten in MP3 (ID3 `APIC`), FLAC (Picture-Block), M4A (`covr`) und
   OGG (`METADATA_BLOCK_PICTURE`). Bei WAV nicht einbetten, sondern dem Aufrufer einen
-  Hinweis zurückgeben. Quellen: Cover der Quelldatei, Online-Suche oder eigenes Bild.
+  Hinweis zurückgeben, der die Zieldatei nennt. Quellen: Cover der Quelldatei, Online-Suche oder eigenes Bild.
 - **Status der Warteschlange:** `jobs.py` liefert einen Gesamtstatus: bereit,
   analysiert (nach dem Hinzufügen), konvertiert (n von m), fertig, Fehler (Anzahl).
   Bei einem Fehler wird zusätzlich der betroffene Job markiert.

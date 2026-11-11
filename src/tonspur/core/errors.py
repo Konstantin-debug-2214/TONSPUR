@@ -46,6 +46,10 @@ class ConversionError(TonspurError):
     """A file cannot be converted, e.g. because it has no audio stream."""
 
 
+class MetadataError(TonspurError):
+    """Tags or a cover could not be read or written."""
+
+
 class CancelledError(TonspurError):
     """A job was cancelled by the user."""
 

@@ -44,6 +44,13 @@ def _run_ffmpeg(args: Sequence[str | Path]) -> None:
     subprocess.run(command, check=True, stdin=subprocess.DEVNULL, capture_output=True)
 
 
+def _make_image(target: Path, color: str, size: int = 64) -> None:
+    """Single-colour picture; JPEG or PNG follows from the suffix."""
+    _run_ffmpeg(
+        ["-f", "lavfi", "-i", f"color=c={color}:size={size}x{size}", "-frames:v", "1", target]
+    )
+
+
 @pytest.fixture
 def media_dir(tmp_path: Path) -> Path:
     directory = tmp_path / MEDIA_DIR_NAME
@@ -52,11 +59,24 @@ def media_dir(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
+def make_image(media_dir: Path) -> Callable[..., Path]:
+    """Factory for a small single-colour JPEG or PNG (by suffix)."""
+
+    def make(name: str = "Bild.png", *, color: str = "blue", size: int = 64) -> Path:
+        target = media_dir / name
+        _make_image(target, color, size)
+        return target
+
+    return make
+
+
+@pytest.fixture
 def make_audio(media_dir: Path) -> Callable[..., Path]:
     """Factory for a sine tone file; the codec follows from the file suffix.
 
-    With ``cover=True`` a small red PNG is embedded as attached picture
-    (works for MP3, FLAC and M4A). ``codec_args`` are passed to the encoder,
+    With ``cover=True`` a small red PNG (``<stem> Cover.png``) is embedded unchanged
+    as attached picture, ``cover=<path>`` embeds that image (works for MP3, FLAC and
+    M4A; ffmpeg cannot write covers to Ogg or WAV). ``codec_args`` are passed to the encoder,
     e.g. ``["-c:a", "pcm_s24le"]`` for a 24-bit WAV. ``lavfi`` replaces the sine
     source with any lavfi filtergraph (its output label must be ``[out0]`` if the
     graph has labels).
@@ -70,7 +90,7 @@ def make_audio(media_dir: Path) -> Callable[..., Path]:
         channels: int = 2,
         sample_rate: int = 44100,
         tags: dict[str, str] | None = None,
-        cover: bool = False,
+        cover: bool | Path = False,
         codec_args: Sequence[str] = (),
         lavfi: str | None = None,
     ) -> Path:
@@ -78,10 +98,13 @@ def make_audio(media_dir: Path) -> Callable[..., Path]:
         graph = lavfi or f"sine=frequency={frequency}:duration={duration}:sample_rate={sample_rate}"
         args: list[str | Path] = ["-f", "lavfi", "-i", graph]
         if cover:
-            picture = media_dir / f"{target.stem} Cover.png"
-            _run_ffmpeg(["-f", "lavfi", "-i", "color=c=red:size=64x64", "-frames:v", "1", picture])
+            if isinstance(cover, Path):
+                picture = cover
+            else:
+                picture = media_dir / f"{target.stem} Cover.png"
+                _make_image(picture, "red")
             args += ["-i", picture, "-map", "0:a", "-map", "1:v"]
-            args += ["-c:v", "png", "-disposition:v", "attached_pic"]
+            args += ["-c:v", "copy", "-disposition:v", "attached_pic"]
         args += ["-ac", str(channels)]
         for key, value in (tags or {}).items():
             args += ["-metadata", f"{key}={value}"]
@@ -96,11 +119,23 @@ def make_audio(media_dir: Path) -> Callable[..., Path]:
 
 @pytest.fixture
 def make_video(media_dir: Path) -> Callable[..., Path]:
-    """Factory for a small MP4 with a test picture and, unless ``audio=False``,
-    a stereo sine tone."""
+    """Factory for a small video (MP4 or MKV by suffix) with a test picture and,
+    unless ``audio=False``, a stereo sine tone.
 
-    def make(name: str = "Video Ü.mp4", *, duration: float = 2.0, audio: bool = True) -> Path:
+    ``cover`` embeds an image unchanged: as attached picture in MP4, as attachment
+    in MKV (which ffmpeg also reports as attached picture).
+    """
+
+    def make(
+        name: str = "Video Ü.mp4",
+        *,
+        duration: float = 2.0,
+        audio: bool = True,
+        tags: dict[str, str] | None = None,
+        cover: Path | None = None,
+    ) -> Path:
         target = media_dir / name
+        mkv = target.suffix.lower() == ".mkv"
         args: list[str | Path] = [
             "-f",
             "lavfi",
@@ -109,8 +144,19 @@ def make_video(media_dir: Path) -> Callable[..., Path]:
         ]
         if audio:
             args += ["-f", "lavfi", "-i", f"sine=frequency=440:duration={duration}"]
+        if cover is not None and not mkv:
+            args += ["-i", cover, "-map", "0:v", *(["-map", "1:a"] if audio else [])]
+            args += ["-map", f"{2 if audio else 1}:v", "-c:v:1", "copy"]
+            args += ["-disposition:v:1", "attached_pic"]
+        if audio:
             args += ["-c:a", "aac", "-ac", "2", "-shortest"]
-        args += ["-c:v", "mpeg4", target]
+        args += ["-c:v:0", "mpeg4"]
+        if cover is not None and mkv:
+            mime = "image/jpeg" if cover.suffix.lower() in (".jpg", ".jpeg") else "image/png"
+            args += ["-attach", cover, "-metadata:s:t", f"mimetype={mime}"]
+        for key, value in (tags or {}).items():
+            args += ["-metadata", f"{key}={value}"]
+        args.append(target)
         _run_ffmpeg(args)
         return target
 

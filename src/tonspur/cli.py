@@ -21,6 +21,7 @@ from tonspur.core.jobs import (
     default_workers,
     expand_sources,
 )
+from tonspur.core.metadata import YEAR_PATTERN, Tags
 from tonspur.core.normalize import TARGET_LUFS, TARGET_TRUE_PEAK
 from tonspur.core.timecode import parse_time
 
@@ -119,6 +120,25 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"Lautstärke normalisieren auf {TARGET_LUFS:g} LUFS, "
         f"True Peak {TARGET_TRUE_PEAK:g} dBTP (EBU R128, zwei Durchgänge)",
     )
+
+    tags = convert_parser.add_argument_group(
+        "Metadaten & Cover",
+        "Tags und Cover der Quelle werden übernommen, auch aus Videos. Angegebene Werte "
+        'ersetzen einzelne Felder, ein leerer Wert ("") löscht das Feld. '
+        "Gilt für alle angegebenen Dateien.",
+    )
+    tags.add_argument("--artist", metavar="TEXT", help="Interpret")
+    tags.add_argument("--title", metavar="TEXT", help="Titel")
+    tags.add_argument("--album", metavar="TEXT", help="Album")
+    tags.add_argument("--year", type=_year, metavar="JAHR", help="Jahr, vierstellig")
+    cover = tags.add_mutually_exclusive_group()
+    cover.add_argument(
+        "--cover",
+        type=Path,
+        metavar="BILD",
+        help="eigenes Cover (JPEG oder PNG) statt des Covers der Quelle; WAV speichert kein Cover",
+    )
+    cover.add_argument("--no-cover", action="store_true", help="kein Cover übernehmen")
     return parser
 
 
@@ -139,6 +159,13 @@ def _tempo(text: str) -> float:
             f"muss zwischen {TEMPO_MIN:.2f} und {TEMPO_MAX:.2f} liegen"
         )
     return value
+
+
+def _year(text: str) -> str:
+    text = text.strip()
+    if text and not YEAR_PATTERN.fullmatch(text):
+        raise argparse.ArgumentTypeError(f"muss vierstellig sein, z. B. 1987: {text}")
+    return text
 
 
 def _positive_int(text: str) -> int:
@@ -208,6 +235,9 @@ def _run_convert(args: argparse.Namespace, parser: argparse.ArgumentParser) -> i
         tempo=args.tempo,
         remove_vocals=args.remove_vocals,
         normalize=args.normalize,
+        tags=Tags(artist=args.artist, title=args.title, album=args.album, year=args.year),
+        cover_image=args.cover,
+        source_cover=not args.no_cover,
     )
     if settings.tempo != 1.0:
         print(

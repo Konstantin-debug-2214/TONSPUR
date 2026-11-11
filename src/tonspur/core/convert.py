@@ -2,6 +2,7 @@
 
 Edits run as one ffmpeg filter chain in this order:
 trim -> tape effect -> vocal removal -> loudness normalisation.
+Tags and cover of the source are carried over (metadata.py, cover.py).
 """
 
 import contextlib
@@ -12,10 +13,13 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 
+from tonspur.core import metadata
 from tonspur.core import normalize as loudness
-from tonspur.core.errors import ConversionError, SettingsError
+from tonspur.core.cover import Cover, embed_cover, load_image, read_cover
+from tonspur.core.errors import ConversionError, MetadataError, SettingsError
 from tonspur.core.ffmpeg import Progress, ProgressCallback, run_ffmpeg
 from tonspur.core.formats import FORMATS, AudioFormat
+from tonspur.core.metadata import Tags
 from tonspur.core.probe import ProbeResult, probe
 from tonspur.core.timecode import format_time
 
@@ -172,6 +176,39 @@ def _scaled(
     return report
 
 
+# --- Tags and cover ----------------------------------------------------------
+
+
+def _source_tags(source: Path, info: ProbeResult) -> Tags:
+    try:
+        return metadata.read_tags(source, info.tags)
+    except MetadataError as exc:
+        logger.warning("Using ffprobe tags only for %s: %s", source, exc)
+        return metadata.tags_from_probe(info.tags)
+
+
+def _source_lyrics(source: Path, info: ProbeResult) -> str | None:
+    try:
+        return metadata.read_lyrics(source, info.tags)
+    except MetadataError as exc:
+        logger.warning("Using ffprobe lyrics only for %s: %s", source, exc)
+        return metadata.lyrics_from_probe(info.tags)
+
+
+def _choose_cover(
+    source: Path,
+    info: ProbeResult,
+    cover_image: Path | None,
+    source_cover: bool,
+    cancel: threading.Event | None,
+) -> Cover | None:
+    if cover_image is not None:
+        return load_image(cover_image)
+    if source_cover:
+        return read_cover(source, info, cancel=cancel)
+    return None
+
+
 # --- Conversion --------------------------------------------------------------
 
 
@@ -186,6 +223,9 @@ def convert(
     tempo: float = 1.0,
     remove_vocals: bool = False,
     normalize: bool = False,
+    tags: Tags | None = None,
+    cover_image: Path | None = None,
+    source_cover: bool = True,
     on_progress: ProgressCallback | None = None,
     cancel: threading.Event | None = None,
     info: ProbeResult | None = None,
@@ -205,9 +245,16 @@ def convert(
     Vocal removal on a non-stereo source writes no file
     and returns a notice instead.
 
+    Artist, title, album, year, unsynchronised lyrics and the cover of the source
+    are carried over, also from videos. Fields of ``tags`` that are not None replace
+    the source's values ("" clears a field). ``cover_image`` (JPEG or PNG) replaces
+    the source's cover; ``source_cover=False`` writes none. WAV gets no cover, a
+    notice naming the new file says so.
+
     ``info`` is an existing probe result of ``source``; without it the file is probed.
 
-    Raises SettingsError, ProbeError, ConversionError, FfmpegError or CancelledError.
+    Raises SettingsError, ProbeError, ConversionError, FfmpegError, MetadataError or
+    CancelledError.
     """
     spec = FORMATS[fmt]
     spec.check_quality(quality)
@@ -228,6 +275,10 @@ def convert(
     )
     duration = expected_duration(info.duration, start, end, tempo)
     notices: list[str] = []
+
+    final_tags = _source_tags(source, info).merged(tags or Tags())
+    lyrics = _source_lyrics(source, info)
+    picture = _choose_cover(source, info, cover_image, source_cover, cancel)
 
     progress = on_progress
     if normalize:
@@ -263,6 +314,7 @@ def convert(
         args += ["-af", ",".join(filters)]
     args += [
         *spec.encoder_args(quality, stream.bits_per_sample),
+        *metadata.ffmpeg_args(final_tags, info.tags),
         *spec.muxer_args,
         "-f",
         spec.container,
@@ -271,6 +323,11 @@ def convert(
     logger.info("Converting %s -> %s", source, target)
     try:
         run_ffmpeg(args, duration=duration, on_progress=progress, cancel=cancel, output=target)
+        metadata.write_tags(target, final_tags, lyrics=lyrics)
+        if picture is not None:
+            notice = embed_cover(target, picture)
+            if notice is not None:
+                notices.append(notice)
     except BaseException:
         # run_ffmpeg removes the output itself, except when it never started.
         with contextlib.suppress(OSError):
