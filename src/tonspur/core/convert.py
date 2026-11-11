@@ -9,7 +9,7 @@ from pathlib import Path
 from tonspur.core.errors import ConversionError
 from tonspur.core.ffmpeg import ProgressCallback, run_ffmpeg
 from tonspur.core.formats import FORMATS, AudioFormat
-from tonspur.core.probe import probe
+from tonspur.core.probe import ProbeResult, probe
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +47,7 @@ def convert(
     out_dir: Path | None = None,
     on_progress: ProgressCallback | None = None,
     cancel: threading.Event | None = None,
+    info: ProbeResult | None = None,
 ) -> Path:
     """Convert the first audio stream of ``source`` (audio or video) to ``fmt``.
 
@@ -55,12 +56,15 @@ def convert(
     next to the source; an existing file is never overwritten, the name gets
     " (1)", " (2)", ... instead. Returns the path of the new file.
 
+    ``info`` is an existing probe result of ``source``; without it the file is probed.
+
     Raises SettingsError, ProbeError, ConversionError, FfmpegError or CancelledError.
     """
     spec = FORMATS[fmt]
     spec.check_quality(quality)
 
-    info = probe(source)
+    if info is None:
+        info = probe(source)
     stream = info.audio
     if stream is None:
         raise ConversionError(f"{source.name} enthält keine Tonspur.")

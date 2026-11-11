@@ -144,3 +144,16 @@ FORMATS: Mapping[AudioFormat, FormatSpec] = MappingProxyType(
     }
 )
 """All target formats in display order: lossy first, then lossless."""
+
+
+INPUT_EXTENSIONS: frozenset[str] = frozenset(
+    {
+        # audio
+        ".mp3", ".m4a", ".aac", ".ogg", ".oga", ".opus", ".wav", ".flac",
+        ".wma", ".aif", ".aiff", ".mka", ".ac3",
+        # video
+        ".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".wmv", ".flv",
+        ".mpg", ".mpeg", ".ts", ".3gp",
+    }
+)  # fmt: skip
+"""File extensions picked up when a whole folder is added (lowercase, with dot)."""

@@ -9,10 +9,17 @@ from collections.abc import Sequence
 from importlib.metadata import version
 from pathlib import Path
 
-from tonspur.core.convert import convert
 from tonspur.core.errors import TonspurError
-from tonspur.core.ffmpeg import Progress
 from tonspur.core.formats import DEFAULT_QUALITY, FORMATS, QUALITY_LEVELS, AudioFormat
+from tonspur.core.jobs import (
+    ExportSettings,
+    JobQueue,
+    JobState,
+    QueuePhase,
+    QueueStatus,
+    default_workers,
+    expand_sources,
+)
 
 EXIT_OK = 0
 EXIT_ERROR = 1
@@ -36,10 +43,18 @@ def build_parser() -> argparse.ArgumentParser:
     convert_parser = commands.add_parser(
         "convert",
         help="Datei konvertieren oder Audio aus einem Video extrahieren",
-        description="Konvertiert eine Audio- oder Videodatei in ein Audioformat. "
-        'Existiert die Zieldatei schon, wird " (1)", " (2)" usw. angehängt.',
+        description="Konvertiert Audio- und Videodateien in ein Audioformat, mehrere "
+        'gleichzeitig. Existiert eine Zieldatei schon, wird " (1)", " (2)" usw. angehängt. '
+        "Die Pfade der neuen Dateien stehen auf stdout, eine pro Zeile.",
     )
-    convert_parser.add_argument("source", type=Path, metavar="DATEI", help="Quelldatei")
+    convert_parser.add_argument(
+        "sources",
+        type=Path,
+        nargs="+",
+        metavar="PFAD",
+        help="Dateien oder Ordner (bei Ordnern nur die Mediendateien direkt darin, "
+        "ohne Unterordner)",
+    )
     convert_parser.add_argument(
         "--format",
         "-f",
@@ -62,14 +77,58 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="ORDNER",
         help="Zielordner (Standard: Ordner der Quelldatei)",
     )
+    convert_parser.add_argument(
+        "--jobs",
+        "-j",
+        type=_positive_int,
+        metavar="N",
+        help=f"Anzahl paralleler Konvertierungen (Standard: {default_workers()})",
+    )
     return parser
 
 
-def _print_progress(progress: Progress) -> None:
-    if progress.fraction is None:
-        return
-    end = "\n" if progress.done else ""
-    print(f"\r{progress.fraction * 100:5.1f} %", end=end, file=sys.stderr, flush=True)
+def _positive_int(text: str) -> int:
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"keine ganze Zahl: {text}") from None
+    if value < 1:
+        raise argparse.ArgumentTypeError("muss mindestens 1 sein")
+    return value
+
+
+class _ProgressLine:
+    """Single status line on stderr, only when stderr is a terminal."""
+
+    def __init__(self) -> None:
+        self._enabled = sys.stderr.isatty()
+        self._width = 0
+
+    def update(self, status: QueueStatus) -> None:
+        if not self._enabled:
+            return
+        if status.phase is QueuePhase.CONVERTING:
+            text = f"{status.label} · {status.fraction * 100:3.0f} %"
+        elif status.phase is QueuePhase.ANALYZING:
+            text = status.label
+        else:
+            return
+        self._write(text)
+
+    def clear(self) -> None:
+        if self._enabled and self._width:
+            self._write("")
+            print("\r", end="", file=sys.stderr, flush=True)
+            self._width = 0
+
+    def _write(self, text: str) -> None:
+        padding = " " * max(self._width - len(text), 0)
+        print(f"\r{text}{padding}", end="", file=sys.stderr, flush=True)
+        self._width = len(text)
+
+
+def _files(count: int) -> str:
+    return "1 Datei" if count == 1 else f"{count} Dateien"
 
 
 def _run_convert(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
@@ -78,16 +137,43 @@ def _run_convert(args: argparse.Namespace, parser: argparse.ArgumentParser) -> i
     if spec.lossless and args.quality is not None:
         parser.error(f"--quality entfällt bei {spec.label}, das Format ist verlustfrei.")
 
-    show_progress = sys.stderr.isatty()
-    result = convert(
-        args.source,
-        fmt,
-        quality=args.quality,
-        out_dir=args.out,
-        on_progress=_print_progress if show_progress else None,
+    sources = expand_sources(args.sources)
+    if not sources:
+        print("Fehler: Keine Mediendateien gefunden.", file=sys.stderr)
+        return EXIT_ERROR
+
+    settings = ExportSettings(format=fmt, quality=args.quality, out_dir=args.out)
+    progress = _ProgressLine()
+    with JobQueue(max_workers=args.jobs, on_status=progress.update) as queue:
+        try:
+            queue.add(sources, settings)
+            queue.wait()
+            queue.start()
+            queue.wait()
+        except KeyboardInterrupt:
+            queue.cancel_all()
+            queue.wait()
+            progress.clear()
+            print("Abgebrochen, unfertige Dateien wurden gelöscht.", file=sys.stderr)
+            return EXIT_INTERRUPTED
+        jobs = queue.jobs()
+    progress.clear()
+
+    done = [job for job in jobs if job.state is JobState.DONE]
+    failed = [job for job in jobs if job.state is not JobState.DONE]
+    for job in done:
+        print(job.output)
+
+    if not failed:
+        print(f"Fertig: {_files(len(done))} konvertiert.", file=sys.stderr)
+        return EXIT_OK
+    print(
+        f"Fertig: {len(done)} von {_files(len(jobs))} konvertiert, {len(failed)} Fehler:",
+        file=sys.stderr,
     )
-    print(result)
-    return EXIT_OK
+    for job in failed:
+        print(f"  {job.source.name} – {job.error or 'nicht konvertiert'}", file=sys.stderr)
+    return EXIT_ERROR
 
 
 def _use_utf8_output() -> None:

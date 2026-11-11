@@ -1,0 +1,407 @@
+import subprocess
+import threading
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tonspur.core import convert as convert_module
+from tonspur.core import ffmpeg as ffmpeg_module
+from tonspur.core import jobs as jobs_module
+from tonspur.core.errors import FfmpegError, SettingsError
+from tonspur.core.formats import AudioFormat
+from tonspur.core.jobs import (
+    ExportSettings,
+    JobQueue,
+    JobSnapshot,
+    JobState,
+    QueuePhase,
+    QueueStatus,
+    default_workers,
+    expand_sources,
+)
+from tonspur.core.probe import probe
+
+MP3 = ExportSettings(AudioFormat.MP3, quality=128)
+
+
+@pytest.fixture
+def ffmpeg_processes(monkeypatch: pytest.MonkeyPatch) -> list[subprocess.Popen[str]]:
+    """Records every conversion process run_ffmpeg starts (not ffprobe or fixtures)."""
+    started: list[subprocess.Popen[str]] = []
+    original = subprocess.Popen
+
+    def recording_popen(command: Any, *args: Any, **kwargs: Any) -> subprocess.Popen[str]:
+        proc: subprocess.Popen[str] = original(command, *args, **kwargs)
+        if "-progress" in command:
+            started.append(proc)
+        return proc
+
+    monkeypatch.setattr(ffmpeg_module.subprocess, "Popen", recording_popen)
+    return started
+
+
+@pytest.fixture
+def realtime(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Makes ffmpeg read sources named "Lang..." in real time, so they keep running."""
+    original_run = convert_module.run_ffmpeg
+
+    def run(args: list[str | Path], **kwargs: Any) -> object:
+        source = Path(args[args.index("-i") + 1])
+        if source.name.startswith("Lang"):
+            args = ["-re", *args]
+        return original_run(args, **kwargs)
+
+    monkeypatch.setattr(convert_module, "run_ffmpeg", run)
+
+
+@pytest.fixture
+def queue_factory() -> Iterator[Callable[..., JobQueue]]:
+    queues: list[JobQueue] = []
+
+    def make(**kwargs: Any) -> JobQueue:
+        queue = JobQueue(**kwargs)
+        queues.append(queue)
+        return queue
+
+    yield make
+    for queue in queues:
+        queue.close()
+
+
+def wait_until(condition: Callable[[], bool], timeout: float = 20.0) -> None:
+    deadline = time.monotonic() + timeout
+    while not condition():
+        if time.monotonic() > deadline:
+            raise AssertionError("condition not reached in time")
+        time.sleep(0.05)
+
+
+def run_queue(queue: JobQueue, sources: list[Path], settings: ExportSettings = MP3) -> None:
+    queue.add(sources, settings)
+    assert queue.wait(timeout=30)
+    queue.start()
+    assert queue.wait(timeout=60)
+
+
+# --- Status label and helpers (no ffmpeg needed) -----------------------------
+
+
+@pytest.mark.parametrize(
+    ("status", "label"),
+    [
+        (QueueStatus(QueuePhase.READY, 3, 0, 0, 0, 0.0), "BEREIT"),
+        (QueueStatus(QueuePhase.ANALYZING, 3, 0, 0, 0, 0.0), "ANALYSIERE…"),
+        (QueueStatus(QueuePhase.CONVERTING, 3, 1, 2, 0, 0.5), "KONVERTIERE 2 VON 3"),
+        (QueueStatus(QueuePhase.CONVERTING, 3, 3, 0, 0, 1.0), "KONVERTIERE 3 VON 3"),
+        (QueueStatus(QueuePhase.DONE, 3, 3, 0, 0, 1.0), "FERTIG"),
+        (QueueStatus(QueuePhase.ERROR, 3, 3, 0, 1, 1.0), "1 FEHLER"),
+    ],
+)
+def test_status_label(status: QueueStatus, label: str) -> None:
+    assert status.label == label
+
+
+def test_empty_queue_is_ready(queue_factory: Callable[..., JobQueue]) -> None:
+    status = queue_factory(max_workers=1).status()
+    assert status.phase is QueuePhase.READY
+    assert status.label == "BEREIT"
+
+
+def test_default_workers_follow_cpu_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(jobs_module.os, "cpu_count", lambda: 6)
+    assert default_workers() == 6
+    monkeypatch.setattr(jobs_module.os, "cpu_count", lambda: None)
+    assert default_workers() == 1
+
+
+def test_invalid_settings_rejected_on_add(queue_factory: Callable[..., JobQueue]) -> None:
+    queue = queue_factory(max_workers=1)
+    with pytest.raises(SettingsError):
+        queue.add([Path("x.wav")], ExportSettings(AudioFormat.FLAC, quality=320))
+    assert queue.jobs() == []
+
+
+def test_max_workers_must_be_positive() -> None:
+    with pytest.raises(ValueError):
+        JobQueue(max_workers=0)
+
+
+def test_expand_sources(tmp_path: Path) -> None:
+    folder = tmp_path / "Ordner Ä"
+    (folder / "Unterordner").mkdir(parents=True)
+    for name in ["b.mp3", "A.wav", "notiz.txt", "Film.MKV", "Unterordner/tief.mp3"]:
+        (folder / name).touch()
+    single = tmp_path / "einzeln.xyz"
+    single.touch()
+
+    result = expand_sources([single, folder, folder / "b.mp3"])
+
+    assert result == [single, folder / "A.wav", folder / "b.mp3", folder / "Film.MKV"]
+
+
+# --- Parallel conversion -----------------------------------------------------
+
+
+@pytest.mark.ffmpeg
+def test_ten_files_in_parallel(
+    make_audio: Callable[..., Path], queue_factory: Callable[..., JobQueue]
+) -> None:
+    sources = [make_audio(f"Datei {i:02d} ö.wav", duration=3.0) for i in range(10)]
+    statuses: list[QueueStatus] = []
+    max_running = 0
+
+    def on_status(status: QueueStatus) -> None:
+        nonlocal max_running
+        statuses.append(status)
+        max_running = max(max_running, status.running)
+
+    queue = queue_factory(max_workers=4, on_status=on_status)
+    run_queue(queue, sources)
+
+    jobs = queue.jobs()
+    assert [job.source for job in jobs] == sources
+    assert all(job.state is JobState.DONE for job in jobs)
+    assert all(job.progress == 1.0 for job in jobs)
+    for job in jobs:
+        assert job.output is not None and job.output.suffix == ".mp3"
+        info = probe(job.output)
+        assert info.audio is not None and info.audio.codec == "mp3"
+
+    assert 1 < max_running <= 4
+    phases = [status.phase for status in statuses]
+    assert QueuePhase.ANALYZING in phases and QueuePhase.CONVERTING in phases
+    labels = {status.label for status in statuses}
+    assert "KONVERTIERE 1 VON 10" in labels and "KONVERTIERE 10 VON 10" in labels
+    fractions = [s.fraction for s in statuses if s.phase is QueuePhase.CONVERTING]
+    assert fractions == sorted(fractions), "overall progress never goes backwards"
+
+    final = queue.status()
+    assert final.phase is QueuePhase.DONE and final.label == "FERTIG"
+    assert final.fraction == 1.0
+    assert statuses[-1] == final, "the last callback reports the final status"
+
+
+@pytest.mark.ffmpeg
+def test_job_updates_report_progress(
+    make_audio: Callable[..., Path], queue_factory: Callable[..., JobQueue]
+) -> None:
+    updates: list[JobSnapshot] = []
+    queue = queue_factory(max_workers=2, on_job_update=updates.append)
+
+    run_queue(queue, [make_audio(duration=5.0)])
+
+    states = [update.state for update in updates]
+    assert states[0] is JobState.ANALYZING
+    assert JobState.READY in states and JobState.RUNNING in states
+    assert states[-1] is JobState.DONE
+    running = [u.progress for u in updates if u.state is JobState.RUNNING]
+    assert running == sorted(running)
+
+
+# --- Cancel ------------------------------------------------------------------
+
+
+@pytest.mark.ffmpeg
+@pytest.mark.usefixtures("realtime")
+def test_cancel_all_mid_run(
+    make_audio: Callable[..., Path],
+    queue_factory: Callable[..., JobQueue],
+    ffmpeg_processes: list[subprocess.Popen[str]],
+) -> None:
+    sources = [make_audio(f"Lang {i}.wav", duration=60.0) for i in range(6)]
+    media_dir = sources[0].parent
+    queue = queue_factory(max_workers=3)
+    queue.add(sources, MP3)
+    assert queue.wait(timeout=30)
+    queue.start()
+
+    wait_until(lambda: sum(job.progress > 0 for job in queue.jobs()) >= 3)
+    queue.cancel_all()
+    assert queue.wait(timeout=20)
+
+    jobs = queue.jobs()
+    assert all(job.state is JobState.CANCELLED for job in jobs)
+    assert all(job.output is None for job in jobs)
+    assert len(ffmpeg_processes) == 3, "queued jobs must not start ffmpeg"
+    assert all(proc.poll() is not None for proc in ffmpeg_processes)
+    assert sorted(media_dir.iterdir()) == sorted(sources), "no leftover files"
+    status = queue.status()
+    assert status.phase is QueuePhase.READY and status.failed == 0
+
+
+@pytest.mark.ffmpeg
+@pytest.mark.usefixtures("realtime")
+def test_cancel_single_job_others_continue(
+    make_audio: Callable[..., Path],
+    queue_factory: Callable[..., JobQueue],
+    ffmpeg_processes: list[subprocess.Popen[str]],
+) -> None:
+    long = make_audio("Lang.wav", duration=60.0)
+    short = [make_audio(f"Kurz {i}.wav") for i in range(3)]
+    queue = queue_factory(max_workers=2)
+    long_id, *_ = queue.add([long, *short], MP3)
+    assert queue.wait(timeout=30)
+    queue.start()
+
+    wait_until(lambda: queue.job(long_id).progress > 0)
+    queue.cancel(long_id)
+    assert queue.wait(timeout=30)
+
+    states = {job.source: job.state for job in queue.jobs()}
+    assert states[long] is JobState.CANCELLED
+    assert all(states[path] is JobState.DONE for path in short)
+    assert not long.with_suffix(".mp3").exists()
+    assert all(proc.poll() is not None for proc in ffmpeg_processes)
+
+
+@pytest.mark.ffmpeg
+@pytest.mark.usefixtures("realtime")
+def test_cancel_queued_job_never_starts(
+    make_audio: Callable[..., Path],
+    queue_factory: Callable[..., JobQueue],
+    ffmpeg_processes: list[subprocess.Popen[str]],
+) -> None:
+    first, second = make_audio("Lang 1.wav", duration=60.0), make_audio("Lang 2.wav")
+    queue = queue_factory(max_workers=1)
+    first_id, second_id = queue.add([first, second], MP3)
+    assert queue.wait(timeout=30)
+    queue.start()
+    wait_until(lambda: queue.job(first_id).state is JobState.RUNNING)
+
+    queue.cancel(second_id)
+    assert queue.job(second_id).state is JobState.CANCELLED
+    queue.cancel(first_id)
+    assert queue.wait(timeout=20)
+
+    assert len(ffmpeg_processes) == 1
+
+
+@pytest.mark.ffmpeg
+@pytest.mark.usefixtures("realtime")
+def test_cancelled_jobs_can_be_restarted(
+    make_audio: Callable[..., Path], queue_factory: Callable[..., JobQueue]
+) -> None:
+    source = make_audio("Lang.wav", duration=2.0)
+    queue = queue_factory(max_workers=1)
+    (job_id,) = queue.add([source], MP3)
+    assert queue.wait(timeout=30)
+    queue.start()
+    wait_until(lambda: queue.job(job_id).progress > 0)
+    queue.cancel(job_id)
+    assert queue.wait(timeout=30)
+    assert queue.job(job_id).state is JobState.CANCELLED
+
+    assert queue.start() == 1
+    assert queue.wait(timeout=30)
+
+    job = queue.job(job_id)
+    assert job.state is JobState.DONE
+    assert job.output == source.with_suffix(".mp3")
+    assert queue.status().phase is QueuePhase.DONE
+    assert queue.start() == 0, "done jobs are not converted again"
+
+
+# --- Errors ------------------------------------------------------------------
+
+
+@pytest.mark.ffmpeg
+def test_broken_file_beside_healthy_ones(
+    make_audio: Callable[..., Path],
+    make_video: Callable[..., Path],
+    queue_factory: Callable[..., JobQueue],
+) -> None:
+    healthy = [make_audio(f"Gut {i}.wav") for i in range(3)]
+    broken = healthy[0].with_name("Kaputt.mp3")
+    broken.write_text("kein Audio", encoding="utf-8")
+    silent = make_video("Stumm.mp4", audio=False)
+    statuses: list[QueueStatus] = []
+    queue = queue_factory(max_workers=2, on_status=statuses.append)
+
+    queue.add([healthy[0], broken, healthy[1], silent, healthy[2]], MP3)
+    assert queue.wait(timeout=30)
+
+    after_analysis = queue.status()
+    assert after_analysis.phase is QueuePhase.ERROR
+    assert after_analysis.label == "2 FEHLER"
+
+    assert queue.start() == 3
+    assert queue.wait(timeout=60)
+
+    jobs = {job.source: job for job in queue.jobs()}
+    assert all(jobs[path].state is JobState.DONE for path in healthy)
+    assert jobs[broken].state is JobState.FAILED
+    assert jobs[broken].error is not None and "Kaputt.mp3" in jobs[broken].error
+    assert jobs[silent].state is JobState.FAILED
+    assert jobs[silent].error is not None and "keine Tonspur" in jobs[silent].error
+    final = queue.status()
+    assert final.phase is QueuePhase.ERROR and final.failed == 2
+    assert statuses[-1] == final
+
+
+@pytest.mark.ffmpeg
+def test_conversion_error_marks_only_that_job(
+    make_audio: Callable[..., Path],
+    queue_factory: Callable[..., JobQueue],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sources = [make_audio(f"Lied {i}.wav") for i in range(4)]
+    original_convert = jobs_module.convert
+
+    def convert(source: Path, *args: Any, **kwargs: Any) -> Path:
+        if source == sources[1]:
+            raise FfmpegError("ffmpeg ist fehlgeschlagen (Code 1).", returncode=1)
+        if source == sources[2]:
+            raise RuntimeError("Programmfehler")
+        return original_convert(source, *args, **kwargs)
+
+    monkeypatch.setattr(jobs_module, "convert", convert)
+    queue = queue_factory(max_workers=2)
+    run_queue(queue, sources)
+
+    states = [job.state for job in queue.jobs()]
+    assert states == [JobState.DONE, JobState.FAILED, JobState.FAILED, JobState.DONE]
+    errors = [job.error for job in queue.jobs()]
+    assert errors[1] == "ffmpeg ist fehlgeschlagen (Code 1)."
+    assert errors[2] is not None and "Unerwarteter Fehler" in errors[2]
+    assert queue.status().label == "2 FEHLER"
+
+
+@pytest.mark.ffmpeg
+def test_failing_callback_does_not_break_the_queue(
+    make_audio: Callable[..., Path], queue_factory: Callable[..., JobQueue]
+) -> None:
+    def broken_callback(status: QueueStatus) -> None:
+        raise RuntimeError("GUI-Fehler")
+
+    queue = queue_factory(max_workers=1, on_status=broken_callback)
+    run_queue(queue, [make_audio()])
+
+    assert queue.jobs()[0].state is JobState.DONE
+
+
+def test_close_is_idempotent_and_blocks_new_work() -> None:
+    queue = JobQueue(max_workers=1)
+    queue.close()
+    queue.close()
+    with pytest.raises(RuntimeError):
+        queue.add([Path("x.wav")], MP3)
+
+
+def test_cancel_from_callback_does_not_deadlock(
+    queue_factory: Callable[..., JobQueue], tmp_path: Path
+) -> None:
+    calls = threading.Event()
+    queue: JobQueue
+
+    def on_status(status: QueueStatus) -> None:
+        calls.set()
+        queue.cancel_all()
+        queue.status()
+
+    queue = queue_factory(max_workers=1, on_status=on_status)
+    queue.add([tmp_path / "fehlt.wav"], MP3)
+    assert queue.wait(timeout=10)
+    assert calls.is_set()

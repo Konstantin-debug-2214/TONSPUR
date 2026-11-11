@@ -1,0 +1,473 @@
+"""Job queue: analyse files, convert them in parallel, report progress, cancel.
+
+Callbacks are called from worker threads, one at a time and in order, so the last
+status a callback receives is always the current one. The GUI turns them into Qt
+signals. Callbacks must return quickly and must not call JobQueue.wait() or close().
+"""
+
+import logging
+import os
+import threading
+import time
+from collections.abc import Callable, Iterable
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass, field
+from enum import StrEnum
+from pathlib import Path
+
+from tonspur.core.convert import convert
+from tonspur.core.errors import CancelledError, ConversionError, TonspurError
+from tonspur.core.ffmpeg import Progress
+from tonspur.core.formats import FORMATS, INPUT_EXTENSIONS, AudioFormat
+from tonspur.core.probe import ProbeResult, probe
+
+logger = logging.getLogger(__name__)
+
+# Number of parallel ffprobe calls when files are added.
+_ANALYSIS_WORKERS = 4
+
+# How often blocking waits wake up, so Ctrl+C is handled promptly on Windows.
+_WAIT_SLICE = 0.2
+
+
+def default_workers() -> int:
+    """Default number of parallel ffmpeg processes: one per CPU core."""
+    return max(1, os.cpu_count() or 1)
+
+
+def expand_sources(paths: Iterable[Path]) -> list[Path]:
+    """Replace folders by the media files directly inside them (no subfolders).
+
+    Files given explicitly are kept even with an unknown extension. Folder contents
+    are sorted by name; duplicates are dropped, the order is otherwise kept.
+    """
+    result: list[Path] = []
+    seen: set[Path] = set()
+    for path in paths:
+        if path.is_dir():
+            found = sorted(
+                (
+                    child
+                    for child in path.iterdir()
+                    if child.is_file() and child.suffix.lower() in INPUT_EXTENSIONS
+                ),
+                key=lambda child: child.name.casefold(),
+            )
+        else:
+            found = [path]
+        for item in found:
+            key = item.resolve()
+            if key not in seen:
+                seen.add(key)
+                result.append(item)
+    return result
+
+
+@dataclass(frozen=True)
+class ExportSettings:
+    format: AudioFormat
+    quality: int | None = None
+    """kbit/s for lossy formats (None = default), must be None for WAV and FLAC."""
+    out_dir: Path | None = None
+    """Target folder; None = next to the source file."""
+
+
+class JobState(StrEnum):
+    ANALYZING = "analyzing"
+    READY = "ready"
+    QUEUED = "queued"
+    """Waiting for a free worker."""
+    RUNNING = "running"
+    DONE = "done"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+@dataclass(frozen=True)
+class JobSnapshot:
+    """Read-only view of a job at one point in time."""
+
+    id: int
+    source: Path
+    settings: ExportSettings
+    state: JobState
+    progress: float
+    """0..1 within the current conversion."""
+    info: ProbeResult | None
+    output: Path | None
+    error: str | None
+    """User-facing message when state is FAILED."""
+
+
+class QueuePhase(StrEnum):
+    READY = "ready"
+    ANALYZING = "analyzing"
+    CONVERTING = "converting"
+    DONE = "done"
+    ERROR = "error"
+
+
+@dataclass(frozen=True)
+class QueueStatus:
+    """Overall status of the queue, as shown in the status pill."""
+
+    phase: QueuePhase
+    total: int
+    """Jobs in the current conversion run; outside a run all jobs."""
+    finished: int
+    """Jobs of the current run that are done, failed or cancelled."""
+    running: int
+    failed: int
+    """Failed jobs in the whole queue."""
+    fraction: float
+    """Overall progress of the current run in 0..1, weighted by duration."""
+
+    @property
+    def label(self) -> str:
+        """Text for the status pill (docs/design.md, "Statuspille der Warteschlange")."""
+        match self.phase:
+            case QueuePhase.READY:
+                return "BEREIT"
+            case QueuePhase.ANALYZING:
+                return "ANALYSIERE…"
+            case QueuePhase.CONVERTING:
+                current = min(self.finished + 1, self.total)
+                return f"KONVERTIERE {current} VON {self.total}"
+            case QueuePhase.DONE:
+                return "FERTIG"
+            case QueuePhase.ERROR:
+                return f"{self.failed} FEHLER"
+
+
+JobCallback = Callable[[JobSnapshot], None]
+StatusCallback = Callable[[QueueStatus], None]
+
+_FINISHED_STATES = (JobState.DONE, JobState.FAILED, JobState.CANCELLED)
+
+
+@dataclass
+class _Job:
+    id: int
+    source: Path
+    settings: ExportSettings
+    state: JobState = JobState.ANALYZING
+    progress: float = 0.0
+    info: ProbeResult | None = None
+    output: Path | None = None
+    error: str | None = None
+    cancel: threading.Event = field(default_factory=threading.Event)
+    future: Future[None] | None = None
+
+    def snapshot(self) -> JobSnapshot:
+        return JobSnapshot(
+            id=self.id,
+            source=self.source,
+            settings=self.settings,
+            state=self.state,
+            progress=self.progress,
+            info=self.info,
+            output=self.output,
+            error=self.error,
+        )
+
+
+class JobQueue:
+    """Analyses added files and converts them with up to ``max_workers`` ffmpeg
+    processes at once. Use as a context manager or call close() at the end."""
+
+    def __init__(
+        self,
+        *,
+        max_workers: int | None = None,
+        on_job_update: JobCallback | None = None,
+        on_status: StatusCallback | None = None,
+    ) -> None:
+        self.max_workers = max_workers if max_workers is not None else default_workers()
+        if self.max_workers < 1:
+            raise ValueError("max_workers must be at least 1")
+        self._on_job_update = on_job_update
+        self._on_status = on_status
+
+        self._lock = threading.Lock()
+        self._idle = threading.Condition(self._lock)
+        # Serialises callbacks so they arrive in the order the state changed.
+        self._notify_lock = threading.RLock()
+
+        self._jobs: dict[int, _Job] = {}
+        self._next_id = 1
+        self._run_ids: list[int] = []
+        self._analyzing = 0
+        self._converting = 0
+        self._closed = False
+
+        self._analysis_pool = ThreadPoolExecutor(_ANALYSIS_WORKERS, "tonspur-probe")
+        self._convert_pool = ThreadPoolExecutor(self.max_workers, "tonspur-convert")
+
+    # --- Context manager ----------------------------------------------------
+
+    def __enter__(self) -> "JobQueue":
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        """Cancel everything still running, wait for it and release the workers."""
+        self.cancel_all()
+        self.wait()
+        with self._lock:
+            self._closed = True
+        self._analysis_pool.shutdown(wait=True)
+        self._convert_pool.shutdown(wait=True)
+
+    # --- Queries ------------------------------------------------------------
+
+    def jobs(self) -> list[JobSnapshot]:
+        with self._lock:
+            return [job.snapshot() for job in self._jobs.values()]
+
+    def job(self, job_id: int) -> JobSnapshot:
+        with self._lock:
+            return self._jobs[job_id].snapshot()
+
+    def status(self) -> QueueStatus:
+        with self._lock:
+            return self._status_locked()
+
+    # --- Commands -----------------------------------------------------------
+
+    def add(self, sources: Iterable[Path], settings: ExportSettings) -> list[int]:
+        """Add files and analyse them in the background. Returns the new job ids.
+
+        Raises SettingsError right away if ``settings`` are invalid.
+        """
+        FORMATS[settings.format].check_quality(settings.quality)
+        with self._lock:
+            self._ensure_open()
+            new_jobs = []
+            for source in sources:
+                job = _Job(id=self._next_id, source=source, settings=settings)
+                self._next_id += 1
+                self._jobs[job.id] = job
+                new_jobs.append(job)
+            self._analyzing += len(new_jobs)
+            ids = [job.id for job in new_jobs]
+        self._notify(ids)
+        for job_id in ids:
+            self._analysis_pool.submit(self._analyze, job_id)
+        return ids
+
+    def start(self) -> int:
+        """Convert all analysed jobs that are not done yet (ready, cancelled or
+        failed during conversion). Returns how many jobs were started."""
+        with self._lock:
+            self._ensure_open()
+            candidates = [
+                job
+                for job in self._jobs.values()
+                if job.info is not None
+                and job.info.audio is not None
+                and job.state in (JobState.READY, JobState.CANCELLED, JobState.FAILED)
+            ]
+            if self._converting == 0:
+                self._run_ids = []
+            for job in candidates:
+                job.state = JobState.QUEUED
+                job.progress = 0.0
+                job.output = None
+                job.error = None
+                job.cancel = threading.Event()
+                self._run_ids.append(job.id)
+                self._converting += 1
+                job.future = self._convert_pool.submit(self._convert, job.id)
+            ids = [job.id for job in candidates]
+        self._notify(ids)
+        return len(ids)
+
+    def cancel(self, job_id: int) -> None:
+        """Cancel one job. A running ffmpeg is stopped and its output deleted."""
+        with self._lock:
+            changed = self._cancel_locked(self._jobs[job_id])
+        if changed:
+            self._notify([job_id])
+
+    def cancel_all(self) -> None:
+        """Cancel every queued or running job."""
+        with self._lock:
+            changed = [job.id for job in self._jobs.values() if self._cancel_locked(job)]
+        if changed:
+            self._notify(changed)
+
+    def wait(self, timeout: float | None = None) -> bool:
+        """Block until no job is being analysed or converted.
+
+        Returns False if ``timeout`` seconds passed first.
+        """
+        deadline = None if timeout is None else time.monotonic() + timeout
+        with self._idle:
+            while self._analyzing or self._converting:
+                remaining = _WAIT_SLICE
+                if deadline is not None:
+                    remaining = min(remaining, deadline - time.monotonic())
+                    if remaining <= 0:
+                        return False
+                self._idle.wait(remaining)
+        return True
+
+    # --- Workers ------------------------------------------------------------
+
+    def _analyze(self, job_id: int) -> None:
+        with self._lock:
+            source = self._jobs[job_id].source
+        info: ProbeResult | None = None
+        error: str | None = None
+        try:
+            info = probe(source)
+            if info.audio is None:
+                raise ConversionError(f"{source.name} enthält keine Tonspur.")
+        except TonspurError as exc:
+            error = str(exc)
+        except Exception as exc:
+            logger.exception("Analysis of %s failed", source)
+            error = f"Unerwarteter Fehler bei {source.name}: {exc}"
+
+        with self._lock:
+            job = self._jobs[job_id]
+            job.info = info
+            job.state = JobState.READY if error is None else JobState.FAILED
+            job.error = error
+            self._analyzing -= 1
+            self._idle.notify_all()
+        self._notify([job_id])
+
+    def _convert(self, job_id: int) -> None:
+        with self._lock:
+            job = self._jobs[job_id]
+            if job.cancel.is_set():
+                job.state = JobState.CANCELLED
+                self._finish_conversion_locked()
+                skip = True
+            else:
+                job.state = JobState.RUNNING
+                skip = False
+            source, settings, info, cancel = job.source, job.settings, job.info, job.cancel
+        self._notify([job_id])
+        if skip:
+            return
+
+        output: Path | None = None
+        state = JobState.FAILED
+        error: str | None = None
+        try:
+            output = convert(
+                source,
+                settings.format,
+                quality=settings.quality,
+                out_dir=settings.out_dir,
+                on_progress=lambda progress: self._on_progress(job_id, progress),
+                cancel=cancel,
+                info=info,
+            )
+            state = JobState.DONE
+        except CancelledError:
+            state = JobState.CANCELLED
+        except TonspurError as exc:
+            error = str(exc)
+        except Exception as exc:
+            logger.exception("Conversion of %s failed", source)
+            error = f"Unerwarteter Fehler bei {source.name}: {exc}"
+
+        with self._lock:
+            job = self._jobs[job_id]
+            job.state = state
+            job.output = output
+            job.error = error
+            job.progress = 1.0 if state is JobState.DONE else 0.0
+            self._finish_conversion_locked()
+        self._notify([job_id])
+
+    def _on_progress(self, job_id: int, progress: Progress) -> None:
+        if progress.fraction is None:
+            return
+        with self._lock:
+            self._jobs[job_id].progress = progress.fraction
+        self._notify([job_id])
+
+    # --- Internals ----------------------------------------------------------
+
+    def _ensure_open(self) -> None:
+        if self._closed:
+            raise RuntimeError("JobQueue is closed")
+
+    def _cancel_locked(self, job: _Job) -> bool:
+        if job.state not in (JobState.QUEUED, JobState.RUNNING):
+            return False
+        job.cancel.set()
+        if job.future is not None and job.future.cancel():
+            # Never started: _convert will not run, so finish the job here.
+            job.state = JobState.CANCELLED
+            self._finish_conversion_locked()
+            return True
+        # Running (or about to start): _convert sees the event and finishes the job.
+        return False
+
+    def _finish_conversion_locked(self) -> None:
+        self._converting -= 1
+        self._idle.notify_all()
+
+    def _status_locked(self) -> QueueStatus:
+        jobs = list(self._jobs.values())
+        failed = sum(job.state is JobState.FAILED for job in jobs)
+        running = sum(job.state is JobState.RUNNING for job in jobs)
+        run = [self._jobs[job_id] for job_id in self._run_ids]
+        finished = sum(job.state in _FINISHED_STATES for job in run)
+
+        if self._converting:
+            phase = QueuePhase.CONVERTING
+        elif self._analyzing:
+            phase = QueuePhase.ANALYZING
+        elif failed:
+            phase = QueuePhase.ERROR
+        elif jobs and all(job.state is JobState.DONE for job in jobs):
+            phase = QueuePhase.DONE
+        else:
+            phase = QueuePhase.READY
+
+        return QueueStatus(
+            phase=phase,
+            total=len(run) if phase is QueuePhase.CONVERTING else len(jobs),
+            finished=finished,
+            running=running,
+            failed=failed,
+            fraction=_run_fraction(run),
+        )
+
+    def _notify(self, job_ids: Iterable[int]) -> None:
+        if self._on_job_update is None and self._on_status is None:
+            return
+        with self._notify_lock:
+            with self._lock:
+                snapshots = [self._jobs[job_id].snapshot() for job_id in job_ids]
+                status = self._status_locked()
+            try:
+                if self._on_job_update is not None:
+                    for snapshot in snapshots:
+                        self._on_job_update(snapshot)
+                if self._on_status is not None:
+                    self._on_status(status)
+            except Exception:
+                logger.exception("Job queue callback failed")
+
+
+def _run_fraction(run: list[_Job]) -> float:
+    """Progress of a run, weighted by duration; finished jobs count as complete."""
+    if not run:
+        return 0.0
+    total_weight = 0.0
+    done_weight = 0.0
+    for job in run:
+        weight = job.info.duration if job.info and job.info.duration else 1.0
+        share = 1.0 if job.state in _FINISHED_STATES else job.progress
+        total_weight += weight
+        done_weight += weight * share
+    return done_weight / total_weight
