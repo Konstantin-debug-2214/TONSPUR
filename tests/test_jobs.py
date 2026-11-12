@@ -270,6 +270,8 @@ def test_cancel_queued_job_never_starts(
     assert queue.wait(timeout=30)
     queue.start()
     wait_until(lambda: queue.job(first_id).state is JobState.RUNNING)
+    # A running job first reads tags and cover; wait until ffmpeg itself has started.
+    wait_until(lambda: len(ffmpeg_processes) == 1)
 
     queue.cancel(second_id)
     assert queue.job(second_id).state is JobState.CANCELLED
@@ -458,3 +460,40 @@ def test_mono_vocal_removal_finishes_with_notice(
     assert len(jobs[mono].notices) == 1 and "mono" in jobs[mono].notices[0]
     assert jobs[stereo].output is not None and jobs[stereo].notices == ()
     assert queue.status().phase is QueuePhase.DONE
+
+
+# --- Changing settings (used by the GUI before converting) -------------------
+
+
+@pytest.mark.ffmpeg
+def test_set_settings_applies_to_the_next_conversion(
+    make_audio: Callable[..., Path], queue_factory: Callable[..., JobQueue]
+) -> None:
+    source = make_audio("Lied.wav", duration=1)
+    queue = queue_factory(max_workers=1)
+    (job_id,) = queue.add([source], MP3)
+    assert queue.wait(timeout=30)
+
+    with pytest.raises(SettingsError):
+        queue.set_settings(job_id, ExportSettings(AudioFormat.FLAC, quality=320))
+    assert queue.job(job_id).settings == MP3, "invalid settings change nothing"
+
+    queue.set_settings(job_id, ExportSettings(AudioFormat.FLAC))
+    queue.start()
+    assert queue.wait(timeout=60)
+
+    assert queue.job(job_id).output == source.with_suffix(".flac")
+
+
+@pytest.mark.ffmpeg
+@pytest.mark.usefixtures("realtime")
+def test_set_settings_is_refused_while_converting(
+    make_audio: Callable[..., Path], queue_factory: Callable[..., JobQueue]
+) -> None:
+    queue = queue_factory(max_workers=1)
+    (job_id,) = queue.add([make_audio("Lang.wav", duration=60.0)], MP3)
+    assert queue.wait(timeout=30)
+    queue.start()
+
+    with pytest.raises(RuntimeError):
+        queue.set_settings(job_id, ExportSettings(AudioFormat.FLAC))

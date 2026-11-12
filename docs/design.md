@@ -83,7 +83,7 @@ Drei Spalten, deren Überschriften auf einer Linie stehen:
 
 - Links das Cover (112 px, Rand `line`, Radius 10 px), daneben Titel, Größe und Quelle
   sowie der Knopf „Ersetzen“. Bei WAV die Hinweis-Pille
-  „WAV: Cover zeigen nur wenige Player an“.
+  „WAV: Cover wird nicht gespeichert“.
 - Rechts die Felder Interpret, Titel, Album, Jahr (2 × 2), mit Unterstrich statt Rahmen.
   Darunter „✓ automatisch gefunden über MusicBrainz“ in `ok`, bei fehlender Verbindung
   stattdessen „MusicBrainz nicht erreichbar, Metadaten aus der Quelldatei übernommen“.

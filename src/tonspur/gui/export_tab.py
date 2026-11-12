@@ -1,0 +1,184 @@
+"""Tab "Export": format, quality, loudness normalisation and tempo
+(docs/design.md, "Reiter „Export“")."""
+
+from dataclasses import replace
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QVBoxLayout, QWidget
+
+from tonspur.core.convert import semitones
+from tonspur.core.formats import FORMATS, QUALITY_LEVELS, AudioFormat
+from tonspur.gui import theme
+from tonspur.gui.session import ExportOptions
+from tonspur.gui.theme import Text
+from tonspur.gui.widgets import (
+    Badge,
+    Label,
+    PillButton,
+    RoundButton,
+    Separator,
+    Switch,
+    TempoDial,
+    set_tone,
+)
+
+LOSSLESS_HINT = "verlustfrei, kein Regler nötig"
+ORIGINAL_TEMPO_NOTE = "Originaltempo · Doppelklick setzt zurück"
+
+
+def format_tempo(tempo: float) -> str:
+    return f"{tempo:.2f}×".replace(".", ",")
+
+
+def tempo_note(tempo: float) -> str:
+    if tempo == 1.0:
+        return ORIGINAL_TEMPO_NOTE
+    change = f"{semitones(tempo):+.1f}".replace(".", ",").replace("-", "−")
+    return f"Tonhöhe {change} Halbtöne"
+
+
+def _column(heading: str) -> tuple[QWidget, QVBoxLayout]:
+    column = QWidget()
+    layout = QVBoxLayout(column)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(0)
+    layout.addWidget(Label(heading, Text.HEADING, "muted"))
+    layout.addSpacing(10)
+    return column, layout
+
+
+class ExportTab(QWidget):
+    """Shows and edits ExportOptions."""
+
+    optionsChanged = Signal(object)  # noqa: N815 (ExportOptions)
+
+    def __init__(self, options: ExportOptions) -> None:
+        super().__init__()
+        self.setObjectName("exportTab")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self._options = options
+
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        row.addWidget(self._build_format(), 0, Qt.AlignmentFlag.AlignTop)
+        row.addStretch(1)
+        row.addSpacing(20)
+        row.addWidget(self._build_quality(), 0, Qt.AlignmentFlag.AlignTop)
+        row.addStretch(1)
+        row.addSpacing(20)
+        row.addWidget(self._build_tempo(), 0, Qt.AlignmentFlag.AlignTop)
+        self._show(options)
+
+    def options(self) -> ExportOptions:
+        return self._options
+
+    # --- Columns ------------------------------------------------------------
+
+    def _build_format(self) -> QWidget:
+        column, layout = _column("FORMAT")
+        self.format_buttons: dict[AudioFormat, PillButton] = {}
+        self._format_group = QButtonGroup(self)
+        pills = QHBoxLayout()
+        pills.setSpacing(9)
+        was_lossless = False
+        for fmt, spec in FORMATS.items():
+            if spec.lossless and not was_lossless:
+                # The line separates lossy from lossless formats.
+                self.format_separator = Separator(Qt.Orientation.Vertical)
+                self.format_separator.setFixedHeight(24)
+                pills.addSpacing(3)
+                pills.addWidget(self.format_separator, 0, Qt.AlignmentFlag.AlignVCenter)
+                pills.addSpacing(3)
+            was_lossless = spec.lossless
+            button = PillButton(spec.label)
+            self.format_buttons[fmt] = button
+            self._format_group.addButton(button)
+            button.clicked.connect(lambda _=False, fmt=fmt: self._change(format=fmt))
+            pills.addWidget(button)
+        pills.addStretch(1)
+        layout.addLayout(pills)
+        layout.addSpacing(34)
+
+        self.normalize_switch = Switch()
+        self.normalize_switch.toggled.connect(lambda on: self._change(normalize=on))
+        texts = QVBoxLayout()
+        texts.setSpacing(2)
+        texts.addWidget(Label("Lautstärke normalisieren", Text.BODY))
+        texts.addWidget(Label("EBU R128, zwei Durchgänge", Text.SMALL, "muted"))
+        switch_row = QHBoxLayout()
+        switch_row.setSpacing(12)
+        switch_row.addWidget(self.normalize_switch, 0, Qt.AlignmentFlag.AlignVCenter)
+        switch_row.addLayout(texts)
+        switch_row.addStretch(1)
+        layout.addLayout(switch_row)
+        layout.addStretch(1)
+        return column
+
+    def _build_quality(self) -> QWidget:
+        column, layout = _column("QUALITÄT in kbit/s")
+        self.quality_buttons: dict[int, RoundButton] = {}
+        self._quality_group = QButtonGroup(self)
+        buttons = QHBoxLayout()
+        buttons.setSpacing(10)
+        for level in QUALITY_LEVELS:
+            button = RoundButton(str(level), size=theme.ROUND_BUTTON, checkable=True)
+            self.quality_buttons[level] = button
+            self._quality_group.addButton(button)
+            button.clicked.connect(lambda _=False, level=level: self._change(quality=level))
+            buttons.addWidget(button)
+        buttons.addStretch(1)
+        layout.addLayout(buttons)
+        layout.addSpacing(14)
+        self.lossless_hint = Badge(LOSSLESS_HINT)
+        policy = self.lossless_hint.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)  # nothing moves when the hint appears
+        self.lossless_hint.setSizePolicy(policy)
+        layout.addWidget(self.lossless_hint)
+        layout.addStretch(1)
+        return column
+
+    def _build_tempo(self) -> QWidget:
+        column, layout = _column("TEMPO")
+        self.tempo_dial = TempoDial()
+        self.tempo_dial.tempoChanged.connect(lambda tempo: self._change(tempo=tempo))
+        self.tempo_value = Label("", Text.VALUE)
+        self.tempo_note = Label("", Text.SMALL, "muted")
+        self.tempo_note.setWordWrap(True)
+        self.tempo_note.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        self.tempo_note.setFixedHeight(2 * self.tempo_note.fontMetrics().lineSpacing() + 2)
+        readout = QWidget()
+        readout.setFixedWidth(theme.TEMPO_READOUT_WIDTH)  # the dial stays put while turning
+        texts = QVBoxLayout(readout)
+        texts.setContentsMargins(0, 0, 0, 0)
+        texts.setSpacing(2)
+        texts.addWidget(self.tempo_value)
+        texts.addWidget(self.tempo_note)
+        row = QHBoxLayout()
+        row.setSpacing(18)
+        row.addWidget(self.tempo_dial, 0, Qt.AlignmentFlag.AlignTop)
+        row.addWidget(readout, 0, Qt.AlignmentFlag.AlignTop)
+        layout.addLayout(row)
+        layout.addStretch(1)
+        return column
+
+    # --- State --------------------------------------------------------------
+
+    def _change(self, **changes: object) -> None:
+        options = replace(self._options, **changes)  # type: ignore[arg-type]
+        if options != self._options:
+            self._options = options
+            self._show(options)
+            self.optionsChanged.emit(options)
+
+    def _show(self, options: ExportOptions) -> None:
+        self.format_buttons[options.format].setChecked(True)
+        self.quality_buttons[options.quality].setChecked(True)
+        for button in self.quality_buttons.values():
+            button.setEnabled(not options.lossless)
+        self.lossless_hint.setVisible(options.lossless)
+        self.normalize_switch.setChecked(options.normalize)
+        self.tempo_dial.setTempo(options.tempo)
+        self.tempo_value.setText(format_tempo(options.tempo))
+        set_tone(self.tempo_value, "ink" if options.tempo == 1.0 else "accent")
+        self.tempo_note.setText(tempo_note(options.tempo))

@@ -1,23 +1,32 @@
 """GUI entry point."""
 
+import logging
 import sys
 
-from PySide6.QtWidgets import QApplication, QMainWindow
+from PySide6.QtWidgets import QApplication
 
-# Minimum window size in logical pixels, see docs/design.md ("Fenster").
-MIN_WIDTH = 1200
-MIN_HEIGHT = 660
+from tonspur.gui import settings, theme
+from tonspur.gui.theme import Text
+from tonspur.gui.widgets import app_icon
+from tonspur.gui.window import MainWindow
+
+
+def prepare(app: QApplication) -> None:
+    """Fonts, base font, style sheet and icon; once per application."""
+    app.setOrganizationName(settings.ORGANIZATION)
+    app.setApplicationName(settings.APPLICATION)
+    theme.load_fonts()
+    app.setFont(theme.font(Text.BODY))
+    app.setStyleSheet(theme.STYLESHEET)
+    app.setWindowIcon(app_icon())
 
 
 def main() -> int:
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s: %(message)s")
     app = QApplication(sys.argv)
-    app.setApplicationName("Tonspur")
-
-    window = QMainWindow()
-    window.setWindowTitle("Tonspur")
-    window.setMinimumSize(MIN_WIDTH, MIN_HEIGHT)
+    prepare(app)
+    window = MainWindow(settings=settings.user_settings())
     window.show()
-
     return app.exec()
 
 

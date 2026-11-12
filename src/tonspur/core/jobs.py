@@ -289,6 +289,20 @@ class JobQueue:
             self._analysis_pool.submit(self._analyze, job_id)
         return ids
 
+    def set_settings(self, job_id: int, settings: ExportSettings) -> None:
+        """Replace the settings of a job, e.g. before converting it (again).
+
+        Raises SettingsError if ``settings`` are invalid and RuntimeError if the job
+        is queued or running.
+        """
+        settings.validate()
+        with self._lock:
+            job = self._jobs[job_id]
+            if job.state in (JobState.QUEUED, JobState.RUNNING):
+                raise RuntimeError("settings of a job cannot change while it is converted")
+            job.settings = settings
+        self._notify([job_id])
+
     def start(self) -> int:
         """Convert all analysed jobs that are not done yet (ready, cancelled or
         failed during conversion). Returns how many jobs were started."""

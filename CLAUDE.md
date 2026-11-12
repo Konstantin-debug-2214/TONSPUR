@@ -62,6 +62,22 @@ src/tonspur/
 | `cover.py` | Cover lesen und einbetten |
 | `lookup.py` | MusicBrainz, AcoustID, Cover Art Archive |
 
+### GUI-Module
+
+| Modul | Aufgabe |
+|---|---|
+| `theme.py` | Farb-Tokens, Textstile, Maße, Stylesheet, Laden der Schriften aus `gui/fonts/` |
+| `widgets.py` | selbst gezeichnete Bausteine (Pillen, runde Knöpfe, Schalter, Tempo-Drehregler, Symbole) |
+| `session.py` | Bindeglied zu `core`: `JobQueue`, Metadaten je Datei, Online-Suche; Ergebnisse der Worker-Threads kommen als Qt-Signale im GUI-Thread an |
+| `settings.py` | zuletzt gewählte Export-Einstellungen über `QSettings` merken und beim Start wiederherstellen (erster Start: MP3/320) |
+| `queue_panel.py`, `file_panel.py`, `export_tab.py`, `metadata_tab.py` | die Bereiche des Fensters |
+| `window.py`, `app.py` | Hauptfenster (Titelleistenfarbe, Info-Feld) und Einstieg |
+
+- Die Einstellungen des Reiters „Export“ (Format, Qualität, Normalisieren, Tempo) gelten
+  für alle Dateien der Warteschlange; Tags und Cover gelten je Datei.
+- Die Mindestgröße 1200 × 660 schließt die Titelleiste ein; der Fensterinhalt ist
+  mindestens 1200 × 628 (`theme.TITLE_BAR_HEIGHT`).
+
 ## Fachliche Regeln
 
 - **Filterkette:** Trimmen → Tape-Effekt → Gesangsentfernung → Normalisierung.
@@ -145,6 +161,13 @@ src/tonspur/
   ein Fall ohne `slow`, damit der schnelle Lauf jedes Verhalten einmal abdeckt.
 - Layout-Prüfung: Fenster mit `QWidget.grab()` als PNG speichern und mit den
   Referenzbildern in `docs/design/` vergleichen, auch mit `QT_SCALE_FACTOR=1.5`.
+  `uv run python tests/gui/screenshots.py docs/screenshots` schreibt die Bilder (mit
+  `QT_SCALE_FACTOR=1.5` ein zweites Mal); die Tests in `tests/gui/` rufen dasselbe Skript
+  für beide Skalierungen auf und prüfen mit `support.layout_problems`, dass nichts
+  abgeschnitten ist und keine Scrollbar erscheint.
+- GUI-Tests laufen ohne sichtbares Fenster (`QT_QPA_PLATFORM=offscreen`) und ohne
+  pytest-qt; Online-Suche über `support.FakeLookup`. Auf das warten, was das Fenster
+  zeigt (`wait_until`), nicht auf den Zustand der Queue: die Signale kommen später an.
 
 ## Externe Binaries
 

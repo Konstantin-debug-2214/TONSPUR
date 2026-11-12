@@ -1,0 +1,57 @@
+"""Remembers the export settings between runs (QSettings; on Windows the registry
+under HKEY_CURRENT_USER\\Software\\Tonspur\\Tonspur)."""
+
+import logging
+
+from PySide6.QtCore import QSettings
+
+from tonspur.core.convert import TEMPO_MAX, TEMPO_MIN
+from tonspur.core.formats import QUALITY_LEVELS, AudioFormat
+from tonspur.gui.session import ExportOptions
+
+logger = logging.getLogger(__name__)
+
+ORGANIZATION = "Tonspur"
+APPLICATION = "Tonspur"
+
+_FORMAT = "export/format"
+_QUALITY = "export/quality"
+_NORMALIZE = "export/normalize"
+_TEMPO = "export/tempo"
+
+
+def user_settings() -> QSettings:
+    """The settings of the current user."""
+    return QSettings(ORGANIZATION, APPLICATION)
+
+
+def load_options(settings: QSettings) -> ExportOptions:
+    """The export settings chosen last. Whatever is missing or unusable falls back to
+    the default, so the very first start gives MP3 at 320 kbit/s."""
+    default = ExportOptions()
+    try:
+        fmt = AudioFormat(str(settings.value(_FORMAT, default.format.value)))
+    except ValueError:
+        fmt = default.format
+    try:
+        quality = int(str(settings.value(_QUALITY, default.quality)))
+    except ValueError:
+        quality = default.quality
+    if quality not in QUALITY_LEVELS:
+        quality = default.quality
+    try:
+        tempo = round(float(str(settings.value(_TEMPO, default.tempo))), 2)
+    except ValueError:
+        tempo = default.tempo
+    if not TEMPO_MIN <= tempo <= TEMPO_MAX:  # also false for NaN
+        tempo = default.tempo
+    # The registry and INI files hand booleans back as text.
+    normalize = str(settings.value(_NORMALIZE, default.normalize)).lower() in ("true", "1")
+    return ExportOptions(format=fmt, quality=quality, normalize=normalize, tempo=tempo)
+
+
+def save_options(settings: QSettings, options: ExportOptions) -> None:
+    settings.setValue(_FORMAT, options.format.value)
+    settings.setValue(_QUALITY, options.quality)
+    settings.setValue(_NORMALIZE, options.normalize)
+    settings.setValue(_TEMPO, options.tempo)
