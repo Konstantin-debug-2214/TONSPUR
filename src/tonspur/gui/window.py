@@ -4,18 +4,22 @@ its tabs on the right, footer with the main button."""
 import ctypes
 import logging
 import sys
+from collections.abc import Callable
 from importlib.metadata import version
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QSettings, Qt
 from PySide6.QtGui import (
+    QAction,
     QCloseEvent,
     QColor,
     QDragEnterEvent,
     QDropEvent,
     QGuiApplication,
+    QKeySequence,
     QMouseEvent,
     QResizeEvent,
+    QShortcut,
     QShowEvent,
 )
 from PySide6.QtWidgets import (
@@ -24,6 +28,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QStackedWidget,
     QVBoxLayout,
@@ -33,14 +38,18 @@ from PySide6.QtWidgets import (
 from tonspur.core.errors import TonspurError
 from tonspur.core.formats import INPUT_EXTENSIONS, AudioFormat
 from tonspur.core.jobs import JobSnapshot, QueuePhase, QueueStatus
+from tonspur.core.preview import Preview
 from tonspur.gui import theme
 from tonspur.gui.export_tab import ExportTab
-from tonspur.gui.file_panel import FileHeader, TabBar, Timeline, WaveformPlaceholder
+from tonspur.gui.file_panel import FileHeader, TabBar
 from tonspur.gui.metadata_tab import MetadataTab
+from tonspur.gui.player import PlaybackError, Player
 from tonspur.gui.queue_panel import QueuePanel
 from tonspur.gui.session import ExportOptions, Session
-from tonspur.gui.settings import load_options, save_options
+from tonspur.gui.settings import load_options, load_out_dir, save_options, save_out_dir
+from tonspur.gui.shell import move_to_trash, reveal_in_folder
 from tonspur.gui.theme import Text
+from tonspur.gui.waveform_view import LOADING, UNAVAILABLE, Timeline, WaveformView
 from tonspur.gui.widgets import Label, PillButton, RoundButton, Separator
 
 logger = logging.getLogger(__name__)
@@ -68,6 +77,26 @@ def set_caption_color(window: QWidget, value: str) -> bool:
         logger.debug("Title bar colour not available", exc_info=True)
         return False
     return bool(result == 0)
+
+
+TARGET_NEXT_TO_SOURCE = "ZIEL: NEBEN ORIGINAL"
+CHOOSE_TARGET_ACTION = "Ordner wählen …"
+RESET_TARGET_ACTION = "Neben Original"
+_TARGET_NAME_LENGTH = 28  # longer folder names are shortened in the pill
+
+
+def target_text(out_dir: Path | None) -> str:
+    """Text of the target pill in the footer."""
+    if out_dir is None:
+        return TARGET_NEXT_TO_SOURCE
+    name = out_dir.name or str(out_dir)  # a drive like D:\ has no name
+    if len(name) > _TARGET_NAME_LENGTH:
+        name = name[: _TARGET_NAME_LENGTH - 1].rstrip() + "…"
+    return f"ZIEL: {name}"
+
+
+CLIP_SUFFIX = " · Ausschnitt"
+"""Behind the name of the original in the file header while a clip is selected."""
 
 
 def files_text(count: int) -> str:
@@ -101,7 +130,12 @@ class MainWindow(QMainWindow):
         self._settings = settings
         if settings is not None:
             self.session.set_options(load_options(settings))
+            self.session.set_out_dir(load_out_dir(settings))
         self._selected: int | None = None
+        self._shown_duration: float | None = None
+        self._position: float | None = None  # playback position, seconds of the source
+        self._preview_request: int | None = None  # preview being rendered for playback
+        self.player = Player(self)
 
         self.setWindowTitle("Tonspur")
         self.setMinimumSize(theme.MIN_WIDTH, theme.MIN_HEIGHT - theme.TITLE_BAR_HEIGHT)
@@ -130,7 +164,18 @@ class MainWindow(QMainWindow):
         self.session.jobChanged.connect(self._on_job_changed)
         self.session.statusChanged.connect(self._on_status_changed)
         self.session.metadataChanged.connect(self._on_metadata_changed)
-        self.metadata_tab.set_wav_target(self.session.options.format is AudioFormat.WAV)
+        self.session.waveformChanged.connect(self._on_waveform_changed)
+        self.session.previewReady.connect(self._on_preview_ready)
+        self.session.previewFailed.connect(self._on_preview_failed)
+        self.player.playingChanged.connect(self._refresh_play_button)
+        self.player.positionChanged.connect(self._on_position_changed)
+        self.player.finished.connect(self._on_playback_finished)
+        self.play_shortcut = QShortcut(QKeySequence(Qt.Key.Key_Space), self)
+        self.play_shortcut.activated.connect(self.toggle_playback)
+        self.restart_shortcut = QShortcut(QKeySequence(Qt.Key.Key_Home), self)
+        self.restart_shortcut.activated.connect(self.restart_playback)
+        self.remove_shortcut = QShortcut(QKeySequence(Qt.Key.Key_Delete), self)
+        self.remove_shortcut.activated.connect(self.remove_selected)
         self._refresh_queue()
         self._on_status_changed(self.session.status())
         self._show_selected()
@@ -164,13 +209,23 @@ class MainWindow(QMainWindow):
         self.queue_panel = QueuePanel()
         self.queue_panel.selected.connect(self.select)
         self.queue_panel.addRequested.connect(self._choose_files)
+        self.queue_panel.clipRequested.connect(self.make_clip)
+        self.queue_panel.revealRequested.connect(self._reveal)
+        self.queue_panel.removeRequested.connect(self.remove_row)
+        self.queue_panel.removeDoneRequested.connect(self.remove_done)
+        self.queue_panel.deleteFileRequested.connect(self.delete_file)
 
         self.file_header = FileHeader()
-        self.waveform = WaveformPlaceholder()
+        self.file_header.play_button.clicked.connect(self.toggle_playback)
+        self.file_header.restart_button.clicked.connect(self.restart_playback)
+        self.waveform = WaveformView()
+        self.waveform.trimChanged.connect(self._on_trim_changed)
+        self.waveform.seekRequested.connect(self._on_seek_requested)
         self.timeline = Timeline()
         self.tab_bar = TabBar(["EXPORT", "METADATEN & COVER"])
         self.export_tab = ExportTab(self.session.options)
         self.export_tab.optionsChanged.connect(self._on_options_changed)
+        self.export_tab.applyToAllRequested.connect(self.apply_to_all)
         self.metadata_tab = MetadataTab()
         self.metadata_tab.tagsEdited.connect(self._on_tags_edited)
         self.metadata_tab.replaceCoverRequested.connect(self._choose_cover)
@@ -207,10 +262,26 @@ class MainWindow(QMainWindow):
         self.local_note = Label("LOKAL · KEIN UPLOAD", Text.HEADING, "muted")
         self.main_button = PillButton(files_text(0), PillButton.Kind.MAIN)
         self.main_button.clicked.connect(self._on_main_button)
+
+        # Where the converted files go; a click offers to choose a folder or to go
+        # back to "next to the original".
+        self.target_button = PillButton(TARGET_NEXT_TO_SOURCE, PillButton.Kind.QUIET)
+        self.target_button.clicked.connect(self._show_target_menu)
+        self.target_menu = QMenu(self)
+        self.choose_target_action = QAction(CHOOSE_TARGET_ACTION, self.target_menu)
+        self.choose_target_action.triggered.connect(self._choose_target_folder)
+        self.reset_target_action = QAction(RESET_TARGET_ACTION, self.target_menu)
+        self.reset_target_action.triggered.connect(lambda: self.set_target_folder(None))
+        self.target_menu.addAction(self.choose_target_action)
+        self.target_menu.addAction(self.reset_target_action)
+        self._show_target()
+
         layout = QHBoxLayout(footer)
         layout.setContentsMargins(theme.MARGIN, 0, theme.MARGIN, 0)
+        layout.setSpacing(14)
         layout.addWidget(self.local_note)
         layout.addStretch(1)
+        layout.addWidget(self.target_button)
         layout.addWidget(self.main_button)
         return footer
 
@@ -222,6 +293,8 @@ class MainWindow(QMainWindow):
     def select(self, job_id: int) -> None:
         if job_id != self._selected:
             self._selected = job_id
+            self._shown_duration = None
+            self._reset_playback()
             self._refresh_queue()
             self._show_selected()
 
@@ -234,12 +307,38 @@ class MainWindow(QMainWindow):
             return []
         if ids:
             self._selected = ids[0]
+            self._shown_duration = None
+            self._reset_playback()
         self._refresh_queue()
         self._show_selected()
         return ids
 
+    def make_clip(self) -> int | None:
+        """Turn the part between the markers of the selected file into a row of its
+        own below it; the markers of the file go back to the whole length. Returns
+        the id of the clip, None if there is nothing to cut."""
+        if self._selected is None or not self.session.can_clip(self._selected):
+            return None
+        self._reset_playback()
+        try:
+            clip_id = self.session.add_clip(self._selected)
+        except (TonspurError, ValueError) as exc:
+            self._warn(str(exc))
+            return None
+        self._refresh_queue()
+        self._show_selected()
+        return clip_id
+
     def _refresh_queue(self) -> None:
-        self.queue_panel.set_jobs(self.session.jobs(), self._selected)
+        jobs = self.session.jobs()
+        trims = {job.id: self.session.trim(job.id) for job in jobs if job.parent is not None}
+        formats = {job.id: self.session.options_for(job.id).format for job in jobs}
+        outputs = {job.id: self.session.outputs(job.id) for job in jobs}
+        self.queue_panel.set_jobs(jobs, self._selected, trims, formats, outputs)
+        self.export_tab.apply_button.setEnabled(len(jobs) > 1)
+        self.queue_panel.clip_button.setEnabled(
+            self._selected is not None and self.session.can_clip(self._selected)
+        )
         self._refresh_main_button()
 
     def _refresh_main_button(self) -> None:
@@ -252,25 +351,60 @@ class MainWindow(QMainWindow):
         self.main_button.setEnabled(count > 0)
 
     def _show_selected(self) -> None:
+        # The export tab shows the settings of the selected row; without one those
+        # that the next file starts with.
+        options = (
+            self.session.options_for(self._selected)
+            if self._selected is not None
+            else self.session.options
+        )
+        self.export_tab.set_options(options)
+        self.metadata_tab.set_wav_target(options.format is AudioFormat.WAV)
         if self._selected is None:
             self.file_header.set_file(None, None)
+            self.waveform.set_file(None)
             self.timeline.set_duration(None)
+            self.export_tab.set_source_channels(None)
             self.metadata_tab.show_metadata(None)
             return
-        job = self.session.job(self._selected)
-        duration = job.info.duration if job.info is not None else None
-        self.file_header.set_file(job.source.name, duration)
-        self.timeline.set_duration(duration)
+        self._show_file(self.session.job(self._selected))
         self.metadata_tab.show_metadata(self.session.metadata(self._selected))
+
+    def _show_file(self, job: JobSnapshot) -> None:
+        """File header, waveform and timeline of the selected file."""
+        playable = job.info is not None and job.info.audio is not None
+        duration = job.info.duration if job.info is not None and playable else None
+        name = job.source.name + (CLIP_SUFFIX if job.parent is not None else "")
+        self.file_header.set_file(name, duration)
+        self.waveform.set_file(duration)
+        self.timeline.set_duration(duration)
+        self._shown_duration = duration
+        start, end = self.session.trim(job.id)
+        self.waveform.set_trim(start, end)
+        self.timeline.set_trim(start, end)
+        self._set_position(self._position)
+        self.export_tab.set_source_channels(
+            job.info.audio.channels if job.info is not None and job.info.audio is not None else None
+        )
+        self._show_waveform(job)
+
+    def _show_waveform(self, job: JobSnapshot) -> None:
+        shape = self.session.waveform(job.id)
+        if shape is not None:
+            self.waveform.set_waveform(shape)
+        elif self.session.waveform_failed(job.id) or job.info is None or job.info.audio is None:
+            self.waveform.set_waveform(None, UNAVAILABLE if job.info is not None else "")
+        else:
+            self.waveform.set_waveform(None, LOADING)
 
     # --- Session signals ----------------------------------------------------
 
     def _on_job_changed(self, job: JobSnapshot) -> None:
         self._refresh_queue()
-        if job.id == self._selected:
-            duration = job.info.duration if job.info is not None else None
-            self.file_header.set_file(job.source.name, duration)
-            self.timeline.set_duration(duration)
+        duration = job.info.duration if job.info is not None else None
+        # Only when the analysis arrives; progress reports must not reset anything.
+        if job.id == self._selected and duration != self._shown_duration:
+            self._show_file(job)
 
     def _on_status_changed(self, status: QueueStatus) -> None:
         self.queue_panel.set_status(status)
@@ -281,13 +415,197 @@ class MainWindow(QMainWindow):
         if job_id == self._selected:
             self.metadata_tab.show_metadata(self.session.metadata(job_id))
 
+    def _on_waveform_changed(self, job_id: int) -> None:
+        if job_id == self._selected:
+            self._show_waveform(self.session.job(job_id))
+
+    # --- Preview playback ---------------------------------------------------
+
+    def is_rendering_preview(self) -> bool:
+        return self._preview_request is not None
+
+    def toggle_playback(self) -> None:
+        """Play the preview of the selected file, or stop it. The preview is rendered
+        first if the file or its settings changed since the last time."""
+        if self.player.is_playing() or self.is_rendering_preview():
+            self._stop_playback()
+        else:
+            self._start_playback()
+
+    def restart_playback(self) -> None:
+        """Jump to the beginning of the preview, the start marker, and play at once."""
+        if self._playable_job() is None:
+            return
+        self._stop_playback()
+        self._set_position(None)
+        self._start_playback()
+
+    def _playable_job(self) -> JobSnapshot | None:
+        if self._selected is None:
+            return None
+        job = self.session.job(self._selected)
+        return job if job.info is not None and job.info.audio is not None else None
+
+    def _start_playback(self) -> None:
+        job = self._playable_job()
+        if job is None:
+            return
+        preview = self.session.cached_preview(job.id)
+        if preview is not None:
+            self._play(preview)
+        else:
+            self._preview_request = self.session.request_preview(job.id)
+            self._refresh_play_button()
+
+    def _play(self, preview: Preview) -> None:
+        try:
+            self.player.play(preview, self._position)
+        except PlaybackError as exc:
+            self._warn(str(exc))
+
+    def _stop_playback(self) -> None:
+        """Stop playing or waiting for the preview; the position stays for the next
+        start."""
+        if self._preview_request is not None:
+            self._preview_request = None
+            self.session.cancel_preview()
+        self.player.stop()
+        self._refresh_play_button()
+
+    def _reset_playback(self) -> None:
+        self._stop_playback()
+        self._set_position(None)
+
+    def _set_position(self, seconds: float | None) -> None:
+        self._position = seconds
+        self.waveform.set_position(seconds)
+        self.timeline.set_position(seconds)
+
+    def _refresh_play_button(self) -> None:
+        self.file_header.set_playback(
+            playing=self.player.is_playing(), rendering=self.is_rendering_preview()
+        )
+
+    def _on_preview_ready(self, request: int, preview: Preview) -> None:
+        if request == self._preview_request:
+            self._preview_request = None
+            self._play(preview)
+            self._refresh_play_button()
+
+    def _on_preview_failed(self, request: int, message: str) -> None:
+        if request == self._preview_request:
+            self._preview_request = None
+            self._refresh_play_button()
+            self._warn(message)
+
+    def _on_position_changed(self, seconds: float) -> None:
+        self._set_position(seconds)
+
+    def _on_playback_finished(self) -> None:
+        self._set_position(None)
+
+    def _on_seek_requested(self, seconds: float) -> None:
+        self._set_position(seconds)
+        self.player.seek(seconds)
+
+    def _on_trim_changed(self, start: float, end: float) -> None:
+        if self._selected is None or self._shown_duration is None:
+            return
+        # The preview no longer fits; it is rendered anew at the next start.
+        self._stop_playback()
+        trim_start = start if start > 0 else None
+        trim_end = end if end < self._shown_duration else None
+        self.session.set_trim(self._selected, trim_start, trim_end)
+        self.timeline.set_trim(trim_start, trim_end)
+        self._refresh_queue()  # the clip button, and the name of a clip follows its markers
+        if self._position is not None and not start <= self._position <= end:
+            self._set_position(None)
+
     # --- User actions -------------------------------------------------------
 
     def _on_options_changed(self, options: ExportOptions) -> None:
-        self.session.set_options(options)
+        selected = self._selected
+        previous = self.session.options_for(selected) if selected is not None else options
+        heard = (options.tempo, options.normalize, options.remove_vocals)
+        if heard != (previous.tempo, previous.normalize, previous.remove_vocals):
+            self._stop_playback()  # what is heard would no longer be what is exported
+        if selected is not None:
+            self.session.set_job_options(selected, options)
+        else:
+            self.session.set_options(options)
         if self._settings is not None:
             save_options(self._settings, options)
         self.metadata_tab.set_wav_target(options.format is AudioFormat.WAV)
+        self._refresh_queue()  # the format in the row, and a finished row counts again
+
+    def apply_to_all(self) -> None:
+        """Give every row the export settings that the tab shows."""
+        self.session.apply_to_all(self.export_tab.options())
+        self._refresh_queue()
+
+    # --- Removing rows and deleting files -----------------------------------
+
+    def remove_selected(self) -> None:
+        if self._selected is not None:
+            self.remove_row(self._selected)
+
+    def remove_row(self, job_id: int) -> bool:
+        """Take a row out of the queue; a conversion of it is cancelled first. An
+        original with clips asks before, because they go with it. No file is deleted."""
+        job = self.session.job(job_id)
+        clips = len(self.session.clips_of(job_id))
+        if clips:
+            what = "sein Ausschnitt wird" if clips == 1 else f"seine {clips} Ausschnitte werden"
+            question = f"{job.source.name} aus der Warteschlange entfernen? Auch {what} entfernt."
+            if not self._confirm(question, "Entfernen"):
+                return False
+        self._forget_rows(lambda: self.session.remove(job_id))
+        return True
+
+    def remove_done(self) -> None:
+        """Take every finished row out of the queue."""
+        self._forget_rows(self.session.remove_done)
+
+    def _forget_rows(self, remove: Callable[[], list[int]]) -> None:
+        before = [job.id for job in self.session.jobs()]
+        removed = remove()
+        if self._selected in removed:
+            # The row that moves up is selected, at the end the one before.
+            self._reset_playback()
+            left = [job_id for job_id in before if job_id not in removed]
+            index = before.index(self._selected) - sum(
+                job_id in removed for job_id in before[: before.index(self._selected)]
+            )
+            self._selected = left[min(index, len(left) - 1)] if left else None
+            self._shown_duration = None
+            self._show_selected()
+        self._refresh_queue()
+
+    def delete_file(self, job_id: int) -> bool:
+        """Move the file a row has written last to the recycle bin, after asking; the
+        row may be waiting to be converted again. Only files that Tonspur made itself;
+        never a source file. A finished row whose file is gone waits again."""
+        job = self.session.job(job_id)
+        output = self.session.last_output(job_id)
+        if output is None:
+            return False
+        if output.resolve() == job.source.resolve():
+            return False  # cannot happen: a conversion never overwrites anything
+        if not self._confirm(f"{output.name} in den Papierkorb verschieben?", "Löschen"):
+            return False
+        if not move_to_trash(output):
+            self._warn(f"{output.name} konnte nicht in den Papierkorb verschoben werden.")
+            return False
+        self.session.forget_output(job_id, output)
+        self._refresh_queue()
+        return True
+
+    def _confirm(self, question: str, action: str) -> bool:
+        box = QMessageBox(QMessageBox.Icon.Question, "Tonspur", question, parent=self)
+        yes = box.addButton(action, QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("Abbrechen", QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        return box.clickedButton() is yes
 
     def _on_tags_edited(self, tags: object) -> None:
         if self._selected is not None:
@@ -306,6 +624,41 @@ class MainWindow(QMainWindow):
         except TonspurError as exc:
             self._warn(str(exc))
         self._refresh_main_button()
+
+    # --- Target folder ------------------------------------------------------
+
+    def set_target_folder(self, out_dir: Path | None) -> None:
+        """Write the converted files to ``out_dir``; None = next to each original."""
+        self.session.set_out_dir(out_dir)
+        if self._settings is not None:
+            save_out_dir(self._settings, out_dir)
+        self._show_target()
+
+    def _show_target(self) -> None:
+        out_dir = self.session.out_dir
+        self.target_button.setText(target_text(out_dir))
+        self.target_button.setToolTip(
+            f"Konvertierte Dateien kommen nach {out_dir}"
+            if out_dir is not None
+            else "Konvertierte Dateien kommen neben das Original"
+        )
+        self.reset_target_action.setEnabled(out_dir is not None)
+
+    def _show_target_menu(self) -> None:
+        above = QPoint(0, -self.target_menu.sizeHint().height() - 6)
+        self.target_menu.popup(self.target_button.mapToGlobal(above))
+
+    def _choose_target_folder(self) -> None:
+        current = self.session.out_dir
+        name = QFileDialog.getExistingDirectory(
+            self, "Zielordner wählen", str(current) if current is not None else ""
+        )
+        if name:
+            self.set_target_folder(Path(name))
+
+    def _reveal(self, path: object) -> None:
+        if isinstance(path, Path) and not reveal_in_folder(path):
+            self._warn(f"{path.name} ist nicht mehr vorhanden.")
 
     def _choose_files(self) -> None:
         patterns = " ".join(f"*{extension}" for extension in sorted(INPUT_EXTENSIONS))
@@ -384,6 +737,7 @@ class MainWindow(QMainWindow):
         app = QApplication.instance()
         if app is not None:
             app.removeEventFilter(self)
+        self._stop_playback()  # releases the preview file before its folder goes
         self.session.close()
         super().closeEvent(event)
 

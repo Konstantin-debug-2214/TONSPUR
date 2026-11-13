@@ -1,17 +1,21 @@
-"""Upper part of the right column: file header, waveform box, timeline and the tab
-bar (docs/design.md, "Aufbau")."""
+"""Right column around the waveform: the file header above it and the tab bar below
+(docs/design.md, "Aufbau"). The waveform and the timeline are in waveform_view.py."""
 
 from PySide6.QtCore import QRect, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPaintEvent, QPen
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QWidget
 
 from tonspur.core.timecode import format_time
 from tonspur.gui import theme
 from tonspur.gui.theme import Text
+from tonspur.gui.waveform_view import UNKNOWN_DURATION
 from tonspur.gui.widgets import ElidedLabel, Icon, Label, RoundButton, text_width
 
 NO_FILE = "Keine Datei gewählt"
-UNKNOWN_DURATION = "--:--"
+PLAY_TIP = "Vorschau abspielen (Leertaste)"
+RESTART_TIP = "Zum Anfang springen und abspielen (Pos1)"
+STOP_TIP = "Vorschau anhalten (Leertaste)"
+RENDERING_TIP = "Vorschau wird berechnet … (Klick bricht ab)"
 
 
 def _duration_text(duration: float | None) -> str:
@@ -19,19 +23,24 @@ def _duration_text(duration: float | None) -> str:
 
 
 class FileHeader(QWidget):
-    """Play button, file name and duration of the selected file."""
+    """Restart and play button, file name and duration of the selected file."""
 
     def __init__(self) -> None:
         super().__init__()
-        # Playback comes with the preview; until then the button does nothing.
+        self.restart_button = RoundButton(size=theme.PLAY_BUTTON, icon=Icon.RESTART)
+        self.restart_button.setToolTip(RESTART_TIP)
         self.play_button = RoundButton(size=theme.PLAY_BUTTON, icon=Icon.PLAY)
-        self.play_button.setToolTip("Vorschau abspielen")
+        self.play_button.setToolTip(PLAY_TIP)
+        buttons = QHBoxLayout()
+        buttons.setSpacing(8)
+        buttons.addWidget(self.restart_button)
+        buttons.addWidget(self.play_button)
         self.name = ElidedLabel(NO_FILE, Text.FILE_NAME)
         self.duration = Label(UNKNOWN_DURATION, Text.TIME, "muted")
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(12)
-        layout.addWidget(self.play_button)
+        layout.addLayout(buttons)
         layout.addWidget(self.name, 1)
         layout.addWidget(self.duration)
         self.setFixedHeight(theme.SECTION_HEAD_HEIGHT)
@@ -40,38 +49,22 @@ class FileHeader(QWidget):
     def set_file(self, name: str | None, duration: float | None) -> None:
         self.name.setFullText(name if name is not None else NO_FILE)
         self.duration.setText(_duration_text(duration) if name is not None else UNKNOWN_DURATION)
-        self.play_button.setEnabled(name is not None)
+        playable = name is not None and duration is not None
+        self.play_button.setEnabled(playable)
+        self.restart_button.setEnabled(playable)
 
-
-class WaveformPlaceholder(QFrame):
-    """The box the waveform with its trim markers will be drawn in."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.setObjectName("waveform")
-        self.setFixedHeight(theme.WAVEFORM_HEIGHT)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        layout = QVBoxLayout(self)
-        layout.addWidget(
-            Label("WELLENFORM", Text.HEADING, "faint"), 0, Qt.AlignmentFlag.AlignCenter
-        )
-
-
-class Timeline(QWidget):
-    """Start and end time below the waveform; the trim points join them later."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.start = Label("00:00", Text.TIME, "muted")
-        self.end = Label(UNKNOWN_DURATION, Text.TIME, "muted")
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(2, 0, 2, 0)
-        layout.addWidget(self.start)
-        layout.addStretch(1)
-        layout.addWidget(self.end)
-
-    def set_duration(self, duration: float | None) -> None:
-        self.end.setText(_duration_text(duration))
+    def set_playback(self, *, playing: bool, rendering: bool = False) -> None:
+        """Show on the button what a click does next: play, stop, or cancel while the
+        preview is still being rendered."""
+        if rendering:
+            self.play_button.set_icon(Icon.DOTS, animated=True)
+            self.play_button.setToolTip(RENDERING_TIP)
+        elif playing:
+            self.play_button.set_icon(Icon.STOP)
+            self.play_button.setToolTip(STOP_TIP)
+        else:
+            self.play_button.set_icon(Icon.PLAY)
+            self.play_button.setToolTip(PLAY_TIP)
 
 
 class TabBar(QWidget):

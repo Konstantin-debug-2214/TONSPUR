@@ -23,7 +23,15 @@ from tonspur.gui.widgets import (
 )
 
 LOSSLESS_HINT = "verlustfrei, kein Regler nötig"
-ORIGINAL_TEMPO_NOTE = "Originaltempo · Doppelklick setzt zurück"
+APPLY_TO_ALL = "Auf alle anwenden"
+APPLY_TO_ALL_TIP = "Überträgt diese Export-Einstellungen auf alle Zeilen der Warteschlange"
+ORIGINAL_TEMPO_NOTE = "Originaltempo\nMitte setzt zurück"  # two lines on purpose
+MONO_HINT = "Mono: nicht möglich"
+NOT_STEREO_HINT = "Kein Stereo: nicht möglich"
+VOCAL_HINT_TIP = (
+    "Gesang entfernen braucht eine Stereodatei. Diese Datei wird ohne die "
+    "Gesangsentfernung abgespielt und konvertiert."
+)
 
 
 def format_tempo(tempo: float) -> str:
@@ -48,15 +56,18 @@ def _column(heading: str) -> tuple[QWidget, QVBoxLayout]:
 
 
 class ExportTab(QWidget):
-    """Shows and edits ExportOptions."""
+    """Shows and edits the ExportOptions of the selected row."""
 
     optionsChanged = Signal(object)  # noqa: N815 (ExportOptions)
+    applyToAllRequested = Signal()  # noqa: N815
 
     def __init__(self, options: ExportOptions) -> None:
         super().__init__()
         self.setObjectName("exportTab")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self._options = options
+        self._showing = False  # True while the widgets are set from outside
+        self._source_channels: int | None = None
 
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
@@ -64,7 +75,7 @@ class ExportTab(QWidget):
         row.addWidget(self._build_format(), 0, Qt.AlignmentFlag.AlignTop)
         row.addStretch(1)
         row.addSpacing(20)
-        row.addWidget(self._build_quality(), 0, Qt.AlignmentFlag.AlignTop)
+        row.addWidget(self._build_quality())  # full height: its button stands at the foot
         row.addStretch(1)
         row.addSpacing(20)
         row.addWidget(self._build_tempo(), 0, Qt.AlignmentFlag.AlignTop)
@@ -72,6 +83,17 @@ class ExportTab(QWidget):
 
     def options(self) -> ExportOptions:
         return self._options
+
+    def set_options(self, options: ExportOptions) -> None:
+        """Show other settings, e.g. those of the row that was just selected. Nothing
+        is reported as changed."""
+        if options != self._options:
+            self._options = options
+            self._showing = True
+            try:
+                self._show(options)
+            finally:
+                self._showing = False
 
     # --- Columns ------------------------------------------------------------
 
@@ -98,7 +120,7 @@ class ExportTab(QWidget):
             pills.addWidget(button)
         pills.addStretch(1)
         layout.addLayout(pills)
-        layout.addSpacing(34)
+        layout.addSpacing(28)
 
         self.normalize_switch = Switch()
         self.normalize_switch.toggled.connect(lambda on: self._change(normalize=on))
@@ -112,6 +134,26 @@ class ExportTab(QWidget):
         switch_row.addLayout(texts)
         switch_row.addStretch(1)
         layout.addLayout(switch_row)
+        layout.addSpacing(12)
+
+        self.vocals_switch = Switch()
+        self.vocals_switch.toggled.connect(lambda on: self._change(remove_vocals=on))
+        vocal_texts = QVBoxLayout()
+        vocal_texts.setSpacing(2)
+        vocal_texts.addWidget(Label("Gesang entfernen", Text.BODY))
+        vocal_texts.addWidget(Label("Center-Kanal, nur Stereo", Text.SMALL, "muted"))
+        self.vocals_hint = Badge(MONO_HINT)
+        self.vocals_hint.setToolTip(VOCAL_HINT_TIP)
+        policy = self.vocals_hint.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)  # nothing moves when the hint appears
+        self.vocals_hint.setSizePolicy(policy)
+        vocals_row = QHBoxLayout()
+        vocals_row.setSpacing(12)
+        vocals_row.addWidget(self.vocals_switch, 0, Qt.AlignmentFlag.AlignVCenter)
+        vocals_row.addLayout(vocal_texts)
+        vocals_row.addWidget(self.vocals_hint, 0, Qt.AlignmentFlag.AlignVCenter)
+        vocals_row.addStretch(1)
+        layout.addLayout(vocals_row)
         layout.addStretch(1)
         return column
 
@@ -136,6 +178,13 @@ class ExportTab(QWidget):
         self.lossless_hint.setSizePolicy(policy)
         layout.addWidget(self.lossless_hint)
         layout.addStretch(1)
+        # At the foot of the tab, level with the lower switch.
+        self.apply_button = PillButton(APPLY_TO_ALL, PillButton.Kind.ACTION)
+        self.apply_button.setToolTip(APPLY_TO_ALL_TIP)
+        self.apply_button.setEnabled(False)
+        self.apply_button.clicked.connect(self.applyToAllRequested)
+        layout.addWidget(self.apply_button)
+        layout.addSpacing(4)
         return column
 
     def _build_tempo(self) -> QWidget:
@@ -164,7 +213,22 @@ class ExportTab(QWidget):
 
     # --- State --------------------------------------------------------------
 
+    def set_source_channels(self, channels: int | None) -> None:
+        """Number of channels of the selected file (None = unknown or no file); decides
+        whether the hint next to "Gesang entfernen" is needed."""
+        self._source_channels = channels
+        self._show_vocals_hint()
+
+    def _show_vocals_hint(self) -> None:
+        channels = self._source_channels
+        self.vocals_hint.setText(MONO_HINT if channels == 1 else NOT_STEREO_HINT)
+        self.vocals_hint.setVisible(
+            self._options.remove_vocals and channels is not None and channels != 2
+        )
+
     def _change(self, **changes: object) -> None:
+        if self._showing:
+            return
         options = replace(self._options, **changes)  # type: ignore[arg-type]
         if options != self._options:
             self._options = options
@@ -178,6 +242,8 @@ class ExportTab(QWidget):
             button.setEnabled(not options.lossless)
         self.lossless_hint.setVisible(options.lossless)
         self.normalize_switch.setChecked(options.normalize)
+        self.vocals_switch.setChecked(options.remove_vocals)
+        self._show_vocals_hint()
         self.tempo_dial.setTempo(options.tempo)
         self.tempo_value.setText(format_tempo(options.tempo))
         set_tone(self.tempo_value, "ink" if options.tempo == 1.0 else "accent")

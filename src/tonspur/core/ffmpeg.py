@@ -298,6 +298,95 @@ def run_ffmpeg(
     return FfmpegResult(stderr=stderr)
 
 
+DataCallback = Callable[[bytes], None]
+
+# Bytes read from ffmpeg's stdout at a time.
+_PIPE_CHUNK = 1 << 16
+
+
+def pipe_ffmpeg(
+    args: Sequence[str | Path],
+    *,
+    on_data: DataCallback,
+    cancel: threading.Event | None = None,
+    loglevel: str = "error",
+) -> FfmpegResult:
+    """Run ffmpeg with ``args`` and hand everything it writes to stdout to ``on_data``.
+
+    For raw data such as decoded PCM: the last output in ``args`` must be ``pipe:1``.
+    There is no progress report. If ``cancel`` is set, ffmpeg is killed (there is no
+    file it would have to finish) and CancelledError is raised.
+    """
+    if cancel is not None and cancel.is_set():
+        raise CancelledError()
+
+    command = [
+        str(find_binary("ffmpeg")),
+        "-hide_banner",
+        "-nostats",
+        "-loglevel",
+        loglevel,
+        *(str(arg) for arg in args),
+    ]
+    logger.debug("Running %s", command)
+    try:
+        proc = subprocess.Popen(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            creationflags=CREATIONFLAGS,
+        )
+    except OSError as exc:
+        raise FfmpegError(f"ffmpeg konnte nicht gestartet werden: {exc}") from exc
+
+    stderr_lines: list[str] = []
+    stopped_by_cancel = threading.Event()
+
+    def read_stderr() -> None:
+        assert proc.stderr is not None
+        for raw in proc.stderr:
+            stderr_lines.append(raw.decode("utf-8", "replace"))
+
+    def watch_cancel() -> None:
+        assert cancel is not None
+        while proc.poll() is None:
+            if cancel.wait(_CANCEL_POLL_INTERVAL):
+                stopped_by_cancel.set()
+                proc.kill()
+                return
+
+    threads = [threading.Thread(target=read_stderr, daemon=True)]
+    if cancel is not None:
+        threads.append(threading.Thread(target=watch_cancel, daemon=True))
+
+    with proc:
+        for thread in threads:
+            thread.start()
+        try:
+            assert proc.stdout is not None
+            while chunk := proc.stdout.read(_PIPE_CHUNK):
+                on_data(chunk)
+            proc.wait()
+        except BaseException:
+            proc.kill()
+            raise
+        finally:
+            for thread in threads:
+                thread.join()
+
+    if stopped_by_cancel.is_set():
+        raise CancelledError()
+    stderr = "".join(stderr_lines)
+    if proc.returncode != 0:
+        raise FfmpegError(
+            _error_message("ffmpeg", proc.returncode, stderr_lines),
+            returncode=proc.returncode,
+            stderr=stderr,
+        )
+    return FfmpegResult(stderr=stderr)
+
+
 def run_ffprobe(args: Sequence[str | Path], *, timeout: float = 60.0) -> str:
     """Run ffprobe with ``args`` and return its stdout.
 

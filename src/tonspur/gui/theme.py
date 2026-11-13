@@ -53,12 +53,32 @@ SECTION_HEAD_GAP = 13
 QUEUE_ROW_HEIGHT = 46
 ADD_BUTTON_HEIGHT = 46
 WAVEFORM_HEIGHT = 136
-TAB_CONTENT_HEIGHT = 178
+WAVEFORM_INSET = 16
+"""Space left and right of the bars; time 0 and the end of the file sit there."""
+BAR_WIDTH = 11
+BAR_GAP = 3
+BAR_TOP = 26  # the loudest bar ends here, below the handles of the markers
+BAR_BOTTOM = 12  # distance of the bars' feet from the lower edge
+BAR_MIN_HEIGHT = 2
+MARKER_HANDLE_WIDTH = 10
+MARKER_HANDLE_HEIGHT = 24
+MARKER_HANDLE_TOP = 24  # below the strip of the position time
+POSITION_LABEL_TOP = 4
+POSITION_LABEL_HEIGHT = 16
+"""Strip at the top of the waveform box in which the time of the playback line stands."""
+POSITION_LABEL_INSET = 8  # keeps that time clear of the rounded corners
+POSITION_LABEL_CLEARANCE = 6
+"""Least distance of that time from the handles of the trim markers."""
+TAB_CONTENT_HEIGHT = 186
 """Fixed, so nothing jumps when switching tabs."""
 
 RADIUS_BOX = 14
 RADIUS_SMALL = 12
 RADIUS_COVER = 10
+RADIUS_MENU = 10
+MENU_TEXT_WIDTH = 320
+"""Width at which a longer text inside a menu (an error message) wraps."""
+QUIET_PILL_HEIGHT = 32
 
 PILL_HEIGHT = 36
 SMALL_PILL_HEIGHT = 26
@@ -104,6 +124,7 @@ class Text(Enum):
     PILL_ACTIVE = (MONO, 13, QFont.Weight.DemiBold, False)
     COUNT = (MONO, 11.5, QFont.Weight.Bold, False)
     TIME = (MONO, 11.5, QFont.Weight.Normal, False)
+    TIME_ACTIVE = (MONO, 11.5, QFont.Weight.Bold, False)  # trim points in the timeline
     ROW_NUMBER = (MONO, 11, QFont.Weight.Normal, False)
     VALUE = (MONO, 24, QFont.Weight.Bold, False)
     INFO = (MONO, 13, QFont.Weight.Bold, False)
@@ -165,11 +186,6 @@ QWidget {{ color: {INK}; }}
 }}
 {_TONE_RULES}
 QFrame[role="separator"] {{ background: {LINE}; border: none; }}
-#waveform {{
-    background: {RECESS};
-    border: 1px solid {LINE};
-    border-radius: {RADIUS_BOX}px;
-}}
 QLineEdit {{
     background: transparent;
     border: none;
@@ -185,4 +201,14 @@ QScrollBar:vertical {{ background: transparent; width: 8px; margin: 6px 2px 6px 
 QScrollBar::handle:vertical {{ background: {BAR_OFF}; border-radius: 3px; min-height: 24px; }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
+QMenu {{
+    background: {SURFACE};
+    border: 1px solid {LINE};
+    border-radius: {RADIUS_MENU}px;
+    padding: 6px;
+}}
+QMenu::item {{ padding: 7px 14px; border-radius: 6px; }}
+QMenu::item:selected {{ background: {ACCENT_SOFT}; color: {INK}; }}
+QMenu::item:disabled {{ color: {BAR_OFF}; }}
+QMenu::indicator {{ width: 0; }}
 """

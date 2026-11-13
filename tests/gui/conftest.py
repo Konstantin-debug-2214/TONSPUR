@@ -7,10 +7,12 @@ from collections.abc import Iterator
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest  # noqa: E402
+from PySide6.QtMultimedia import QAudioFormat  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
-from support import FakeLookup  # noqa: E402
+from support import FakeLookup, FakeSink  # noqa: E402
 
 from tonspur.core import lookup  # noqa: E402
+from tonspur.gui import player  # noqa: E402
 from tonspur.gui.app import prepare  # noqa: E402
 from tonspur.gui.session import Session  # noqa: E402
 from tonspur.gui.window import MainWindow  # noqa: E402
@@ -22,6 +24,20 @@ def qapp() -> QApplication:
     assert isinstance(app, QApplication)
     prepare(app)
     return app
+
+
+@pytest.fixture(autouse=True)
+def sinks(monkeypatch: pytest.MonkeyPatch) -> list[FakeSink]:
+    """No test plays anything through the loudspeakers: every sink the player creates
+    is a silent FakeSink, listed here in the order of creation."""
+    created: list[FakeSink] = []
+
+    def create(audio_format: QAudioFormat) -> FakeSink:
+        created.append(FakeSink(audio_format))
+        return created[-1]
+
+    monkeypatch.setattr(player, "create_sink", create)
+    return created
 
 
 @pytest.fixture

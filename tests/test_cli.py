@@ -225,9 +225,13 @@ def test_remove_vocals_on_mono_is_a_notice(
     assert cli.main(["convert", str(mono), "-f", "mp3", "--remove-vocals"]) == cli.EXIT_OK
 
     captured = capsys.readouterr()
-    assert captured.out == ""
-    assert "0 von 1 Datei konvertiert." in captured.err
-    assert "Hinweis: Gesangsentfernung braucht eine Stereoquelle" in captured.err
+    output = Path(captured.out.strip())
+    assert output.name == "Mono.mp3" and output.is_file()
+    assert "Fertig: 1 Datei konvertiert." in captured.err
+    assert (
+        "Hinweis: Mono: Gesang entfernen nicht möglich, Mono.wav ohne Effekt konvertiert."
+        in captured.err
+    )
 
 
 @pytest.mark.parametrize(

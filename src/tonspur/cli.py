@@ -103,6 +103,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     edit.add_argument("--end", type=_time, metavar="ZEIT", help="Endzeit (Format wie --start)")
     edit.add_argument(
+        "--clip",
+        action="store_true",
+        help="als Ausschnitt benennen, mit den Schnittzeiten im Dateinamen: "
+        '"Lied – Ausschnitt 00.10–00.31.mp3" (braucht --start oder --end)',
+    )
+    edit.add_argument(
         "--tempo",
         type=_tempo,
         default=1.0,
@@ -244,6 +250,8 @@ def _run_convert(args: argparse.Namespace, parser: argparse.ArgumentParser) -> i
 
     if args.start is not None and args.end is not None and args.end <= args.start:
         parser.error("--end muss nach --start liegen.")
+    if args.clip and args.start is None and args.end is None:
+        parser.error("--clip braucht --start oder --end.")
 
     settings = ExportSettings(
         format=fmt,
@@ -254,6 +262,7 @@ def _run_convert(args: argparse.Namespace, parser: argparse.ArgumentParser) -> i
         tempo=args.tempo,
         remove_vocals=args.remove_vocals,
         normalize=args.normalize,
+        clip=args.clip,
         tags=Tags(artist=args.artist, title=args.title, album=args.album, year=args.year),
         cover_image=args.cover,
         source_cover=not args.no_cover,
@@ -280,7 +289,7 @@ def _run_convert(args: argparse.Namespace, parser: argparse.ArgumentParser) -> i
         jobs = queue.jobs()
     progress.clear()
 
-    converted = [job for job in jobs if job.state is JobState.DONE and job.output is not None]
+    converted = [job for job in jobs if job.state is JobState.DONE]
     failed = [job for job in jobs if job.state is not JobState.DONE]
     for job in converted:
         print(job.output)

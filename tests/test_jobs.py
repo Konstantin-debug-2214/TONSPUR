@@ -456,8 +456,11 @@ def test_mono_vocal_removal_finishes_with_notice(
 
     jobs = {job.source: job for job in queue.jobs()}
     assert jobs[mono].state is JobState.DONE
-    assert jobs[mono].output is None
-    assert len(jobs[mono].notices) == 1 and "mono" in jobs[mono].notices[0]
+    # Converted without the effect: no finished job is left without a file.
+    assert jobs[mono].output is not None and jobs[mono].output.is_file()
+    assert jobs[mono].notices == (
+        "Mono: Gesang entfernen nicht möglich, Mono.wav ohne Effekt konvertiert.",
+    )
     assert jobs[stereo].output is not None and jobs[stereo].notices == ()
     assert queue.status().phase is QueuePhase.DONE
 
@@ -497,3 +500,103 @@ def test_set_settings_is_refused_while_converting(
 
     with pytest.raises(RuntimeError):
         queue.set_settings(job_id, ExportSettings(AudioFormat.FLAC))
+
+
+# --- Converting again and removing ----------------------------------------------
+
+
+@pytest.mark.ffmpeg
+def test_reopened_job_is_converted_again_under_a_new_name(
+    make_audio: Callable[..., Path], queue_factory: Callable[..., JobQueue]
+) -> None:
+    source = make_audio("Lied.wav", duration=1.0)
+    queue = queue_factory(max_workers=1)
+    (job_id,) = queue.add([source], MP3)
+    assert queue.wait(timeout=30)
+    assert queue.reopen(job_id) is False, "not done yet"
+    assert queue.start() == 1 and queue.wait(timeout=60)
+    assert queue.start() == 0, "a finished job is not converted again by itself"
+
+    assert queue.reopen(job_id) is True
+
+    job = queue.job(job_id)
+    assert job.state is JobState.READY and job.output is None and job.progress == 0.0
+    assert queue.status().phase is QueuePhase.READY
+    queue.set_settings(job_id, ExportSettings(AudioFormat.MP3, quality=192))
+    assert queue.start() == 1 and queue.wait(timeout=60)
+    assert queue.job(job_id).output == source.with_name("Lied (1).mp3")
+    assert source.with_suffix(".mp3").exists(), "the first result stays"
+
+
+@pytest.mark.ffmpeg
+def test_remove_takes_the_clips_along_and_keeps_the_files(
+    make_audio: Callable[..., Path], queue_factory: Callable[..., JobQueue]
+) -> None:
+    first = make_audio("Eins.wav", duration=2.0)
+    second = make_audio("Zwei.wav", duration=2.0)
+    statuses: list[QueueStatus] = []
+    queue = queue_factory(max_workers=2, on_status=statuses.append)
+    one, two = queue.add([first, second], MP3)
+    assert queue.wait(timeout=30)
+    clip = queue.add_clip(one, ExportSettings(AudioFormat.MP3, start=1.0, clip=True))
+    assert queue.start() == 3 and queue.wait(timeout=60)
+    reports = len(statuses)
+
+    assert queue.remove(clip) == [clip]
+    assert [job.id for job in queue.jobs()] == [one, two]
+    assert queue.remove(one) == [one]
+    assert len(statuses) > reports, "the status is reported after a removal"
+
+    assert [job.id for job in queue.jobs()] == [two]
+    assert queue.status().total == 1 and queue.status().phase is QueuePhase.DONE
+    assert first.with_suffix(".mp3").exists(), "written files are not deleted"
+    with pytest.raises(KeyError):
+        queue.job(one)
+    # Ids are not used twice.
+    (three,) = queue.add([first], MP3)
+    assert three == clip + 1
+    assert queue.wait(timeout=30)
+    assert queue.remove(three) == [three] and queue.remove(two) == [two]
+    assert queue.jobs() == [] and queue.status().phase is QueuePhase.READY
+
+
+@pytest.mark.ffmpeg
+def test_remove_cancels_a_running_and_a_waiting_conversion(
+    make_audio: Callable[..., Path],
+    queue_factory: Callable[..., JobQueue],
+    ffmpeg_processes: list[subprocess.Popen[str]],
+) -> None:
+    sources = [
+        make_audio(f"Lang {number}.wav", duration=600.0, sample_rate=8000) for number in (1, 2)
+    ]
+    queue = queue_factory(max_workers=1)
+    running, waiting = queue.add(sources, ExportSettings(AudioFormat.FLAC, normalize=True))
+    assert queue.wait(timeout=30)
+    clip = queue.add_clip(running, ExportSettings(AudioFormat.FLAC, start=1.0, clip=True))
+    queue.start()
+    wait_until(lambda: queue.job(running).state is JobState.RUNNING and bool(ffmpeg_processes))
+
+    assert queue.remove(waiting) == [waiting]
+    assert queue.remove(running) == [running, clip]
+
+    assert queue.jobs() == []
+    assert queue.wait(timeout=30), "nothing is left running"
+    assert all(process.poll() is not None for process in ffmpeg_processes)
+    assert len(ffmpeg_processes) == 1, "the waiting ones never started"
+    status = queue.status()
+    assert status.phase is QueuePhase.READY and status.total == 0 and status.running == 0
+    assert sorted(path.name for path in sources[0].parent.glob("Lang*")) == [
+        "Lang 1.wav", "Lang 2.wav",
+    ]  # fmt: skip
+
+
+@pytest.mark.ffmpeg
+def test_remove_while_the_file_is_analysed(
+    make_audio: Callable[..., Path], queue_factory: Callable[..., JobQueue]
+) -> None:
+    queue = queue_factory(max_workers=1)
+    ids = queue.add([make_audio(f"Lied {number}.wav") for number in range(6)], MP3)
+    for job_id in ids:
+        queue.remove(job_id)
+    assert queue.wait(timeout=30)
+    assert queue.jobs() == [] and queue.status().phase is QueuePhase.READY

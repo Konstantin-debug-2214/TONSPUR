@@ -1,11 +1,15 @@
 """Left column: heading with file count and status pill, the list of files and the
 button to add more (docs/design.md, "Aufbau")."""
 
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 
-from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
+    QAction,
     QColor,
+    QContextMenuEvent,
     QHelpEvent,
     QMouseEvent,
     QPainter,
@@ -16,17 +20,32 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QHBoxLayout,
+    QMenu,
     QScrollArea,
     QSizePolicy,
     QToolTip,
     QVBoxLayout,
     QWidget,
+    QWidgetAction,
 )
 
+from tonspur.core.formats import FORMATS, AudioFormat
 from tonspur.core.jobs import JobSnapshot, JobState, QueuePhase, QueueStatus
+from tonspur.core.timecode import format_time
 from tonspur.gui import theme
 from tonspur.gui.theme import Text
-from tonspur.gui.widgets import Badge, DashedButton, Icon, Label, StatusPill, draw_icon
+from tonspur.gui.widgets import (
+    BOUNCE_INTERVAL_MS,
+    BOUNCE_STEPS,
+    Badge,
+    DashedButton,
+    Icon,
+    Label,
+    StatusPill,
+    draw_dots,
+    draw_icon,
+    text_width,
+)
 
 _STATUS_COLORS = {
     QueuePhase.READY: theme.OK,
@@ -36,6 +55,27 @@ _STATUS_COLORS = {
     QueuePhase.ERROR: theme.ERROR,
 }
 _PULSING = (QueuePhase.ANALYZING, QueuePhase.CONVERTING)
+
+REVEAL_ACTION = "Im Ordner zeigen"
+DELETE_FILE_ACTION = "Datei löschen"
+REMOVE_ACTION = "Aus Warteschlange entfernen"
+REMOVE_DONE_ACTION = "Fertige entfernen"
+CLIP_BUTTON = "Ausschnitt"
+CLIP_TOOLTIP = "Legt aus den Schnittmarken einen Ausschnitt als eigene Zeile an"
+
+CLIP_PREFIX = "Ausschnitt "
+
+Trim = tuple[float | None, float | None]
+
+
+def clip_label(trim: Trim, duration: float | None) -> str:
+    """Name of a clip: "Ausschnitt 00:10–00:31". Its row shows scissors and the times."""
+    start, end = trim
+    end = end if end is not None else duration
+    times = format_time(start or 0.0)
+    if end is not None:
+        times += "–" + format_time(end)
+    return f"{CLIP_PREFIX}{times}"
 
 
 class QueueHeading(QWidget):
@@ -90,27 +130,68 @@ class _Row:
     progress: float
     error: str | None
     notices: tuple[str, ...]
+    number: int | None = None
+    """Running number of an original; a clip has none."""
+    source: str | None = None
+    """For a clip: the name of the file it is cut from."""
+    format: str = ""
+    """Target format as shown small in the row, e.g. "MP3"."""
+
+    @property
+    def clip(self) -> bool:
+        return self.number is None
+
+    @property
+    def hint(self) -> bool:
+        """Done, but with something the user should know about."""
+        return self.state is JobState.DONE and bool(self.notices)
 
 
 class _QueueRows(QWidget):
     """The rows themselves, drawn in one widget that the list scrolls."""
 
     selected = Signal(int)
+    contextRequested = Signal(int, QPoint)  # noqa: N815 (job id, global position)
 
     _NUMBER_X = 14
     _NAME_X = 46
+    _CLIP_INDENT = 12
+    _CLIP_ICON = 19  # scissors in front of the times of a clip
+    _FORMAT_GAP = 8  # between the name and the target format
     _STATUS_WIDTH = 46
 
     def __init__(self) -> None:
         super().__init__()
         self._rows: list[_Row] = []
         self._selected: int | None = None
+        self._phase = 0  # of the hopping dots of rows that are being analysed
+        self._timer = QTimer(self)
+        self._timer.setInterval(BOUNCE_INTERVAL_MS)
+        self._timer.timeout.connect(self._advance)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
     def set_rows(self, rows: list[_Row], selected: int | None) -> None:
         if len(rows) != len(self._rows):
             self.updateGeometry()
         self._rows, self._selected = rows, selected
+        working = any(row.state is JobState.ANALYZING for row in rows)
+        if working != self._timer.isActive():
+            self._phase = 0
+            if working:
+                self._timer.start()
+            else:
+                self._timer.stop()
+        self.update()
+
+    def is_animating(self) -> bool:
+        """True while the dots of at least one row hop."""
+        return self._timer.isActive()
+
+    def phase(self) -> int:
+        return self._phase
+
+    def _advance(self) -> None:
+        self._phase = (self._phase + 1) % BOUNCE_STEPS
         self.update()
 
     def row_count(self) -> int:
@@ -119,6 +200,20 @@ class _QueueRows(QWidget):
     def row_rect(self, index: int) -> QRect:
         return QRect(0, index * theme.QUEUE_ROW_HEIGHT, self.width(), theme.QUEUE_ROW_HEIGHT)
 
+    def row_name(self, index: int) -> str:
+        return self._rows[index].name
+
+    def format_text(self, index: int) -> str:
+        """The target format the row shows, e.g. "MP3"."""
+        return self._rows[index].format
+
+    def is_clip_row(self, index: int) -> bool:
+        return self._rows[index].clip
+
+    def name_x(self, index: int) -> int:
+        """Where the name of a row begins; a clip is indented."""
+        return self._NAME_X + (self._CLIP_INDENT if self._rows[index].clip else 0)
+
     def status_text(self, index: int) -> str:
         """What the row shows on the right, as a word (for tests and tooltips)."""
         row = self._rows[index]
@@ -126,11 +221,22 @@ class _QueueRows(QWidget):
             return "Fehler"
         if row.state is JobState.RUNNING:
             return f"{row.progress * 100:.0f} %"
+        if row.state is JobState.ANALYZING:
+            return "Analyse"
+        if row.hint:
+            return "Hinweis"
         if row.job_id == self._selected:
             return "gewählt"
         if row.state is JobState.DONE:
             return "fertig"
         return "wartet"
+
+    def tooltip_text(self, index: int) -> str:
+        """The full name of the row, also when it is shortened, and below it what
+        went wrong or the notices of the conversion, word for word."""
+        row = self._rows[index]
+        name = f"{row.source} · {row.name}" if row.source else row.name
+        return "\n".join([name, *([row.error] if row.error else []), *row.notices])
 
     def sizeHint(self) -> QSize:  # noqa: N802
         return QSize(theme.QUEUE_WIDTH - 2, max(len(self._rows), 1) * theme.QUEUE_ROW_HEIGHT)
@@ -143,13 +249,16 @@ class _QueueRows(QWidget):
         if event.button() is Qt.MouseButton.LeftButton and 0 <= index < len(self._rows):
             self.selected.emit(self._rows[index].job_id)
 
+    def contextMenuEvent(self, event: QContextMenuEvent) -> None:  # noqa: N802
+        index = event.pos().y() // theme.QUEUE_ROW_HEIGHT
+        if 0 <= index < len(self._rows):
+            self.contextRequested.emit(self._rows[index].job_id, event.globalPos())
+
     def event(self, event: QEvent) -> bool:
         if isinstance(event, QHelpEvent) and event.type() is QEvent.Type.ToolTip:
             index = event.pos().y() // theme.QUEUE_ROW_HEIGHT
             if 0 <= index < len(self._rows):
-                row = self._rows[index]
-                lines = [row.name, *([row.error] if row.error else []), *row.notices]
-                QToolTip.showText(event.globalPos(), "\n".join(lines), self)
+                QToolTip.showText(event.globalPos(), self.tooltip_text(index), self)
             return True
         return super().event(event)
 
@@ -174,16 +283,36 @@ class _QueueRows(QWidget):
     def _paint_row(self, painter: QPainter, index: int, row: _Row, rect: QRect) -> None:
         failed = row.state is JobState.FAILED
         align = Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft
-        painter.setFont(theme.font(Text.ROW_NUMBER))
-        painter.setPen(QColor(theme.MUTED))
-        painter.drawText(rect.adjusted(self._NUMBER_X, 0, 0, 0), align, f"{index + 1:02d}")
-
+        if row.number is not None:
+            painter.setFont(theme.font(Text.ROW_NUMBER))
+            painter.setPen(QColor(theme.MUTED))
+            painter.drawText(rect.adjusted(self._NUMBER_X, 0, 0, 0), align, f"{row.number:02d}")
         name_font = theme.font(Text.ROW)
         painter.setFont(name_font)
         painter.setPen(QColor(theme.ERROR if failed else theme.INK))
-        name_rect = rect.adjusted(self._NAME_X, 0, -self._STATUS_WIDTH, 0)
+        name_rect = rect.adjusted(self.name_x(index), 0, -self._STATUS_WIDTH, 0)
+        if row.format:
+            # The target format stands small in front of the status.
+            painter.setFont(theme.font(Text.ROW_NUMBER))
+            painter.setPen(QColor(theme.MUTED))
+            painter.drawText(
+                name_rect, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, row.format
+            )
+            width = text_width(Text.ROW_NUMBER, row.format) + self._FORMAT_GAP
+            name_rect.setRight(name_rect.right() - width)
+            painter.setFont(name_font)
+            painter.setPen(QColor(theme.ERROR if failed else theme.INK))
+        shown = row.name
+        if row.clip:
+            # Scissors stand for the word, which the narrow column has no room for.
+            centre = QPointF(name_rect.left() + 6, rect.center().y() + 1)
+            draw_icon(painter, Icon.SCISSORS, centre, theme.MUTED, 12)
+            painter.setFont(name_font)
+            painter.setPen(QColor(theme.ERROR if failed else theme.INK))
+            name_rect.setLeft(name_rect.left() + self._CLIP_ICON)
+            shown = row.name.removeprefix(CLIP_PREFIX)
         name = painter.fontMetrics().elidedText(
-            row.name, Qt.TextElideMode.ElideMiddle, name_rect.width()
+            shown, Qt.TextElideMode.ElideMiddle, name_rect.width()
         )
         painter.drawText(name_rect, align, name)
 
@@ -199,6 +328,10 @@ class _QueueRows(QWidget):
                 Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight,
                 f"{row.progress * 100:.0f} %",
             )
+        elif row.state is JobState.ANALYZING:
+            draw_dots(painter, center, theme.MUTED, 14, self._phase)
+        elif row.hint:
+            draw_icon(painter, Icon.ALERT, center, theme.ACCENT)
         elif row.job_id == self._selected:
             draw_icon(painter, Icon.PLAY, center, theme.INK, 11)
         elif row.state is JobState.DONE:
@@ -232,11 +365,13 @@ class QueueList(QWidget):
     the column offers less room than that."""
 
     selected = Signal(int)
+    contextRequested = Signal(int, QPoint)  # noqa: N815
 
     def __init__(self) -> None:
         super().__init__()
         self.rows = _QueueRows()
         self.rows.selected.connect(self.selected)
+        self.rows.contextRequested.connect(self.contextRequested)
         self.scroll_area = QScrollArea()
         self.scroll_area.setWidget(self.rows)
         self.scroll_area.setWidgetResizable(True)
@@ -248,11 +383,25 @@ class QueueList(QWidget):
         self.setFixedWidth(theme.QUEUE_WIDTH)
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Maximum)
 
-    def set_jobs(self, jobs: list[JobSnapshot], selected: int | None) -> None:
-        rows = [
-            _Row(job.id, job.source.name, job.state, job.progress, job.error, job.notices)
-            for job in jobs
-        ]
+    def set_jobs(
+        self,
+        jobs: list[JobSnapshot],
+        selected: int | None,
+        trims: Mapping[int, Trim] | None = None,
+        formats: Mapping[int, AudioFormat] | None = None,
+    ) -> None:
+        rows: list[_Row] = []
+        number = 0
+        for job in jobs:
+            common = (job.state, job.progress, job.error, job.notices)
+            target = FORMATS[(formats or {}).get(job.id, job.settings.format)].label
+            if job.parent is None:
+                number += 1
+                rows.append(_Row(job.id, job.source.name, *common, number=number, format=target))
+            else:
+                trim = (trims or {}).get(job.id, (job.settings.start, job.settings.end))
+                label = clip_label(trim, job.info.duration if job.info is not None else None)
+                rows.append(_Row(job.id, label, *common, source=job.source.name, format=target))
         changed = len(rows) != self.rows.row_count()
         self.rows.set_rows(rows, selected)
         if changed:
@@ -275,14 +424,28 @@ class QueuePanel(QWidget):
 
     selected = Signal(int)
     addRequested = Signal()  # noqa: N815
+    clipRequested = Signal()  # noqa: N815
+    revealRequested = Signal(object)  # noqa: N815 (Path of a converted file)
+    deleteFileRequested = Signal(int)  # noqa: N815 (job id of a finished row)
+    removeRequested = Signal(int)  # noqa: N815 (job id)
+    removeDoneRequested = Signal()  # noqa: N815
 
     def __init__(self) -> None:
         super().__init__()
+        self._jobs: dict[int, JobSnapshot] = {}
+        self._outputs: Mapping[int, Sequence[Path]] = {}
+        self.menu: QMenu | None = None
         self.heading = QueueHeading()
         self.list = QueueList()
         self.list.selected.connect(self.selected)
+        self.list.contextRequested.connect(self.show_context_menu)
         self.add_button = DashedButton("+ Dateien hinzufügen")
         self.add_button.clicked.connect(self.addRequested)
+        # Cuts the part between the markers of the selected file into a row of its own.
+        self.clip_button = DashedButton(CLIP_BUTTON, Icon.SCISSORS)
+        self.clip_button.setToolTip(CLIP_TOOLTIP)
+        self.clip_button.setEnabled(False)
+        self.clip_button.clicked.connect(self.clipRequested)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
@@ -291,12 +454,85 @@ class QueuePanel(QWidget):
         layout.addWidget(self.list)
         layout.addSpacing(12)
         layout.addWidget(self.add_button)
+        layout.addSpacing(8)
+        layout.addWidget(self.clip_button)
         layout.addStretch(1)
         self.setFixedWidth(theme.QUEUE_WIDTH)
 
-    def set_jobs(self, jobs: list[JobSnapshot], selected: int | None) -> None:
+    def set_jobs(
+        self,
+        jobs: list[JobSnapshot],
+        selected: int | None,
+        trims: Mapping[int, Trim] | None = None,
+        formats: Mapping[int, AudioFormat] | None = None,
+        outputs: Mapping[int, Sequence[Path]] | None = None,
+    ) -> None:
+        """``trims`` holds the current markers of the clips, for their names, and
+        ``formats`` the target format of every row; without them the rows show what
+        the jobs were last converted with. ``outputs`` lists the files every row has
+        written so far, oldest first; without it only that of a finished row counts."""
+        self._jobs = {job.id: job for job in jobs}
+        self._outputs = outputs if outputs is not None else {}
         self.heading.set_count(len(jobs))
-        self.list.set_jobs(jobs, selected)
+        self.list.set_jobs(jobs, selected, trims, formats)
+
+    def last_output(self, job_id: int) -> Path | None:
+        """The file this row has written last and that still exists."""
+        job = self._jobs.get(job_id)
+        files = list(self._outputs.get(job_id, ()))
+        if job is not None and job.output is not None and job.output not in files:
+            files.append(job.output)
+        return next((path for path in reversed(files) if path.exists()), None)
+
+    def context_menu(self, job_id: int) -> QMenu | None:
+        """The menu of a row. The file it has written last can be shown in its folder
+        or deleted, also when the row waits to be converted again. A failed row tells
+        what went wrong, a finished one its notices; every row can be removed from the
+        queue, and so can all finished ones at once."""
+        job = self._jobs.get(job_id)
+        if job is None:
+            return None
+        menu = QMenu(self)
+
+        def add(text: str, signal: Callable[[], object], enabled: bool = True) -> None:
+            action = QAction(text, menu)
+            action.setEnabled(enabled)
+            action.triggered.connect(lambda: signal())
+            menu.addAction(action)
+
+        def tell(text: str, tone: str) -> None:
+            message = Label(text, Text.SMALL, tone)
+            message.setWordWrap(True)
+            message.setFixedWidth(theme.MENU_TEXT_WIDTH)
+            message.setContentsMargins(10, 6, 10, 6)
+            holder = QWidgetAction(menu)
+            holder.setDefaultWidget(message)
+            menu.addAction(holder)
+
+        if job.state is JobState.FAILED and job.error:
+            tell(job.error, "error")
+            menu.addSeparator()
+        elif job.state is JobState.DONE and job.notices:
+            for notice in job.notices:
+                tell(notice, "accent")
+            menu.addSeparator()
+        output = self.last_output(job_id)
+        if output is not None:
+            add(REVEAL_ACTION, lambda: self.revealRequested.emit(output))
+            add(DELETE_FILE_ACTION, lambda: self.deleteFileRequested.emit(job_id))
+            menu.addSeparator()
+        add(REMOVE_ACTION, lambda: self.removeRequested.emit(job_id))
+        done = any(other.state is JobState.DONE for other in self._jobs.values())
+        add(REMOVE_DONE_ACTION, self.removeDoneRequested.emit, enabled=done)
+        return menu
+
+    def show_context_menu(self, job_id: int, position: QPoint) -> None:
+        if self.menu is not None:
+            self.menu.close()
+            self.menu.deleteLater()
+        self.menu = self.context_menu(job_id)
+        if self.menu is not None:
+            self.menu.popup(position)
 
     def set_status(self, status: QueueStatus) -> None:
         self.heading.set_status(status)

@@ -4,7 +4,7 @@
 import math
 from enum import Enum
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
     QFontMetricsF,
@@ -67,9 +67,41 @@ def _pill(painter: QPainter, rect: QRectF, fill: str | QColor, border: str | Non
 class Icon(Enum):
     CHECK = "check"
     PLAY = "play"
+    STOP = "stop"
+    RESTART = "restart"
     DOTS = "dots"
     ALERT = "alert"
     REFRESH = "refresh"
+    SCISSORS = "scissors"
+
+
+BOUNCE_INTERVAL_MS = 50
+BOUNCE_STEPS = 20  # one round of the hopping dots takes about a second
+_BOUNCE_HEIGHT = 2.2
+_BOUNCE_SHARE = 0.4  # of a round is one hop; the dots start a fifth apart
+
+
+def dot_lift(phase: int, index: int) -> float:
+    """How far dot ``index`` (0 to 2) is lifted at ``phase`` of a round, in pixels.
+    The three hop one after the other, then all rest for a moment."""
+    progress = (phase % BOUNCE_STEPS) / BOUNCE_STEPS - index * 0.2
+    if not 0.0 < progress < _BOUNCE_SHARE:
+        return 0.0
+    return _BOUNCE_HEIGHT * math.sin(math.pi * progress / _BOUNCE_SHARE)
+
+
+def draw_dots(
+    painter: QPainter, center: QPointF, color: str, size: float = 12, phase: int | None = None
+) -> None:
+    """Three dots. At rest (``phase`` None) they mean "waiting"; hopping, "working"."""
+    painter.save()
+    painter.translate(center)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(color))
+    for index, offset in enumerate((-0.75, 0.0, 0.75)):
+        lift = dot_lift(phase, index) if phase is not None else 0.0
+        painter.drawEllipse(QPointF(offset * size / 2, -lift), 1.1, 1.1)
+    painter.restore()
 
 
 def draw_icon(painter: QPainter, icon: Icon, center: QPointF, color: str, size: float = 12) -> None:
@@ -93,11 +125,27 @@ def draw_icon(painter: QPainter, icon: Icon, center: QPointF, color: str, size: 
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(color))
             painter.drawPath(path)
-        case Icon.DOTS:
+        case Icon.RESTART:
+            # A bar and a triangle pointing at it: back to the beginning.
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(color))
-            for offset in (-0.75, 0.0, 0.75):
-                painter.drawEllipse(QPointF(offset * half, 0), 1.1, 1.1)
+            painter.drawRoundedRect(
+                QRectF(-half * 0.85, -half * 0.8, half * 0.32, half * 1.6), 1, 1
+            )
+            path = QPainterPath(QPointF(half * 0.85, -half * 0.85))
+            path.lineTo(-half * 0.4, 0)
+            path.lineTo(half * 0.85, half * 0.85)
+            path.closeSubpath()
+            painter.drawPath(path)
+        case Icon.STOP:
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(color))
+            side = half * 1.5
+            painter.drawRoundedRect(QRectF(-side / 2, -side / 2, side, side), 1.5, 1.5)
+        case Icon.DOTS:
+            painter.restore()
+            draw_dots(painter, center, color, size)
+            return
         case Icon.ALERT:
             painter.setPen(_pen(color, 1.8))
             painter.drawLine(QPointF(0, -half * 0.8), QPointF(0, half * 0.2))
@@ -109,6 +157,17 @@ def draw_icon(painter: QPainter, icon: Icon, center: QPointF, color: str, size: 
             tip = QPointF(radius * math.cos(math.radians(50)), -radius * math.sin(math.radians(50)))
             painter.drawLine(tip, tip + QPointF(-half * 0.55, -half * 0.05))
             painter.drawLine(tip, tip + QPointF(half * 0.05, -half * 0.55))
+        case Icon.SCISSORS:
+            # Two rings on the left, the blades cross and open to the right.
+            ring = half * 0.3
+            painter.setPen(_pen(color, 1.3))
+            for side in (-1, 1):
+                centre = QPointF(-half * 0.6, side * half * 0.55)
+                painter.drawEllipse(centre, ring, ring)
+                painter.drawLine(
+                    centre + QPointF(ring * 0.8, -side * ring * 0.6),
+                    QPointF(half * 0.95, -side * half * 0.6),
+                )
     painter.restore()
 
 
@@ -322,13 +381,15 @@ class PillButton(_Button):
     """A pill-shaped button.
 
     CHOICE is one of several options (accent-filled while checked), ACTION a small
-    accent-filled command, MAIN the main action in the footer.
+    accent-filled command, MAIN the main action in the footer, QUIET an outlined
+    pill labelled like a heading that shows a setting and opens its choices.
     """
 
     class Kind(Enum):
         CHOICE = "choice"
         ACTION = "action"
         MAIN = "main"
+        QUIET = "quiet"
 
     def __init__(self, text: str, kind: "PillButton.Kind" = Kind.CHOICE, icon: Icon | None = None):
         super().__init__(text)
@@ -349,6 +410,8 @@ class PillButton(_Button):
                 return Text.ACTION, 32, _PILL_PADDING
             case PillButton.Kind.MAIN:
                 return Text.MAIN_BUTTON, theme.MAIN_BUTTON_HEIGHT, 22
+            case PillButton.Kind.QUIET:
+                return Text.HEADING, theme.QUIET_PILL_HEIGHT, 14
 
     def sizeHint(self) -> QSize:  # noqa: N802
         # Measured with the bold style, so checking a pill does not change its width.
@@ -361,15 +424,17 @@ class PillButton(_Button):
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
         painter = _painter(self)
         style, _, padding = self._metrics()
-        filled = self._kind is not PillButton.Kind.CHOICE or self.isChecked()
+        quiet = self._kind is PillButton.Kind.QUIET
+        filled = not quiet and (self._kind is not PillButton.Kind.CHOICE or self.isChecked())
         if filled:
             _pill(painter, QRectF(self.rect()), theme.ACCENT, None)
         else:
             _pill(painter, QRectF(self.rect()), theme.SURFACE, theme.LINE)
-            style = Text.PILL
+            if not quiet:
+                style = Text.PILL
         if self.isDown():
             _pill(painter, QRectF(self.rect()), theme.color(theme.INK, 0.08), None)
-        ink = theme.SURFACE if filled else theme.INK
+        ink = theme.SURFACE if filled else theme.MUTED if quiet else theme.INK
         rect = self.rect()
         if self._icon is not None:
             draw_icon(painter, self._icon, QPointF(padding + 6, self.height() / 2), ink, 13)
@@ -394,6 +459,37 @@ class RoundButton(_Button):
         super().__init__(text)
         self._size, self._style, self._icon = size, style, icon
         self.setCheckable(checkable)
+        self._phase = 0
+        self._timer = QTimer(self)
+        self._timer.setInterval(BOUNCE_INTERVAL_MS)
+        self._timer.timeout.connect(self._advance)
+
+    def icon_shown(self) -> Icon | None:
+        return self._icon
+
+    def is_animating(self) -> bool:
+        return self._timer.isActive()
+
+    def phase(self) -> int:
+        return self._phase
+
+    def set_icon(self, icon: Icon, *, animated: bool = False) -> None:
+        """``animated`` lets the dots hop: the button is working on something."""
+        animated = animated and icon is Icon.DOTS
+        if animated != self._timer.isActive():
+            self._phase = 0
+            if animated:
+                self._timer.start()
+            else:
+                self._timer.stop()
+            self.update()
+        if icon is not self._icon:
+            self._icon = icon
+            self.update()
+
+    def _advance(self) -> None:
+        self._phase = (self._phase + 1) % BOUNCE_STEPS
+        self.update()
 
     def sizeHint(self) -> QSize:  # noqa: N802
         return QSize(self._size, self._size)
@@ -410,8 +506,14 @@ class RoundButton(_Button):
         if self.isDown() and not checked:
             _pill(painter, QRectF(self.rect()), theme.color(theme.INK, 0.06), None)
         if self._icon is not None:
-            center = QPointF(self.width() / 2 + 1, self.height() / 2)
-            draw_icon(painter, self._icon, center, theme.SURFACE if checked else theme.ACCENT, 12)
+            # The triangle looks centred only when it sits a little to the right.
+            nudge = 1 if self._icon is Icon.PLAY else 0
+            center = QPointF(self.width() / 2 + nudge, self.height() / 2)
+            color = theme.SURFACE if checked else theme.ACCENT
+            if self._timer.isActive():
+                draw_dots(painter, center, color, 12, self._phase)
+            else:
+                draw_icon(painter, self._icon, center, color, 12)
             return
         style = self._style
         if checked and style is Text.PILL:
@@ -422,14 +524,33 @@ class RoundButton(_Button):
 
 
 class DashedButton(_Button):
-    """The "+ Dateien hinzufügen" button: a dashed outline."""
+    """The "+ Dateien hinzufügen" button: a dashed outline, optionally with an icon
+    in front of the text. Paler while disabled."""
 
-    def __init__(self, text: str) -> None:
+    _ICON_SIZE = 14
+    _ICON_GAP = 8
+
+    def __init__(self, text: str, icon: Icon | None = None) -> None:
         super().__init__(text)
+        self._icon = icon
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
+    def _content_width(self) -> int:
+        icon = self._ICON_SIZE + self._ICON_GAP if self._icon is not None else 0
+        return text_width(Text.ROW, self.text()) + icon
+
     def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(text_width(Text.ROW, self.text()) + 32, theme.ADD_BUTTON_HEIGHT)
+        return QSize(self._content_width() + 32, theme.ADD_BUTTON_HEIGHT)
+
+    def changeEvent(self, event: QEvent) -> None:  # noqa: N802
+        if event.type() is QEvent.Type.EnabledChange:
+            self.setCursor(
+                Qt.CursorShape.PointingHandCursor
+                if self.isEnabled()
+                else Qt.CursorShape.ArrowCursor
+            )
+            self.update()
+        super().changeEvent(event)
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
         painter = _painter(self)
@@ -440,9 +561,17 @@ class DashedButton(_Button):
         painter.setBrush(QColor(theme.RECESS) if self.isDown() else QColor(theme.SURFACE))
         box = QRectF(self.rect()).adjusted(0.6, 0.6, -0.6, -0.6)
         painter.drawRoundedRect(box, theme.RADIUS_SMALL, theme.RADIUS_SMALL)
+        color = theme.MUTED if self.isEnabled() else theme.BAR_OFF
+        area = QRectF(self.rect())
+        if self._icon is not None:
+            left = (self.width() - self._content_width()) / 2
+            centre = QPointF(left + self._ICON_SIZE / 2, self.height() / 2)
+            draw_icon(painter, self._icon, centre, color, self._ICON_SIZE)
+            area.setLeft(left + self._ICON_SIZE + self._ICON_GAP)
+            area.setWidth(text_width(Text.ROW, self.text()) + 1)
         painter.setFont(theme.font(Text.ROW))
-        painter.setPen(QColor(theme.MUTED))
-        painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self.text())
+        painter.setPen(QColor(color))
+        painter.drawText(area, Qt.AlignmentFlag.AlignCenter, self.text())
 
 
 class Switch(_Button):
@@ -482,8 +611,9 @@ class TempoDial(QWidget):
 
     The scale is logarithmic: the pointer position p in -1..1 gives the tempo 2**p,
     so halving and doubling are equally far from the centre. Around 1.00x the
-    pointer snaps in. Drag up or down, use the wheel or the arrow keys; a double
-    click resets to 1.00x.
+    pointer snaps in. Drag to the right or up for faster, to the left or down for
+    slower, or use the wheel or the arrow keys. A click on the accent-coloured centre
+    resets to 1.00x, and so does a double click anywhere.
     """
 
     tempoChanged = Signal(float)  # noqa: N815
@@ -493,18 +623,32 @@ class TempoDial(QWidget):
     DETENT = 0.06
     """Half-width of the snap-in zone around 1.00x, as pointer position."""
     DRAG_PIXELS = 110
-    """Vertical drag distance from the centre to either end."""
+    """Drag distance (to the right or up) from the centre to either end."""
     WHEEL_STEP = 0.02
     KEY_STEP = 0.01
+    CENTRE_RADIUS = 6
+    """Radius of the dot in the middle that resets the tempo."""
+    _CENTRE_HIT = 9
+    _CLICK_SLACK = 3  # pixels the mouse may move during a click on the centre
 
     def __init__(self) -> None:
         super().__init__()
         self._tempo = 1.0
-        self._drag_origin: tuple[float, float] | None = None  # (mouse y, position)
+        self._drag_origin: tuple[QPointF, float] | None = None  # (mouse, pointer position)
+        self._centre_pressed = False
         self.setFixedSize(theme.DIAL_SIZE, theme.DIAL_SIZE)
-        self.setCursor(Qt.CursorShape.SizeVerCursor)
+        self.setMouseTracking(True)
+        self.setCursor(Qt.CursorShape.SizeAllCursor)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setToolTip("Ziehen, Mausrad oder Pfeiltasten; Doppelklick setzt zurück")
+        self.setToolTip("Ziehen, Mausrad oder Pfeiltasten; Klick auf die Mitte setzt zurück")
+
+    def centre(self) -> QPointF:
+        """Middle of the knob, where the reset dot is."""
+        return QPointF(self.width() / 2, self.height() / 2 + 3)
+
+    def _on_centre(self, point: QPointF) -> bool:
+        offset = point - self.centre()
+        return math.hypot(offset.x(), offset.y()) <= self._CENTRE_HIT
 
     # --- Value --------------------------------------------------------------
 
@@ -539,20 +683,35 @@ class TempoDial(QWidget):
 
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         if event.button() is Qt.MouseButton.LeftButton:
-            self._drag_origin = (event.position().y(), self.position())
+            self._drag_origin = (event.position(), self.position())
+            self._centre_pressed = self._on_centre(event.position())
             self.setFocus(Qt.FocusReason.MouseFocusReason)
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
-        if self._drag_origin is not None:
-            start_y, start_position = self._drag_origin
-            # Measured from where the drag began, so the pointer can leave the detent.
-            self.setPosition(start_position + (start_y - event.position().y()) / self.DRAG_PIXELS)
+        if self._drag_origin is None:
+            over_centre = self._on_centre(event.position())
+            self.setCursor(
+                Qt.CursorShape.PointingHandCursor if over_centre else Qt.CursorShape.SizeAllCursor
+            )
+            return
+        origin, start_position = self._drag_origin
+        moved = event.position() - origin
+        if self._centre_pressed and moved.manhattanLength() <= self._CLICK_SLACK:
+            return  # still a click on the centre
+        self._centre_pressed = False
+        # Measured from where the drag began, so the pointer can leave the detent.
+        # To the right and up both mean faster; a diagonal drag adds up.
+        self.setPosition(start_position + (moved.x() - moved.y()) / self.DRAG_PIXELS)
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if self._centre_pressed and self._on_centre(event.position()):
+            self.reset()
         self._drag_origin = None
+        self._centre_pressed = False
 
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         self._drag_origin = None
+        self._centre_pressed = False
         self.reset()
 
     def wheelEvent(self, event: QWheelEvent) -> None:  # noqa: N802
@@ -567,7 +726,7 @@ class TempoDial(QWidget):
                 self.setTempo(self._tempo + self.KEY_STEP)
             case Qt.Key.Key_Down | Qt.Key.Key_Left:
                 self.setTempo(self._tempo - self.KEY_STEP)
-            case Qt.Key.Key_Home | Qt.Key.Key_Return | Qt.Key.Key_Enter:
+            case Qt.Key.Key_Return | Qt.Key.Key_Enter:
                 self.reset()
             case _:
                 super().keyPressEvent(event)
@@ -576,7 +735,7 @@ class TempoDial(QWidget):
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
         painter = _painter(self)
-        center = QPointF(self.width() / 2, self.height() / 2 + 3)
+        center = self.centre()
         ring = self.width() / 2 - 6
         knob = ring - 6
 
@@ -600,8 +759,12 @@ class TempoDial(QWidget):
         painter.setBrush(QColor(theme.SURFACE))
         painter.drawEllipse(center, knob, knob)
         painter.setPen(_pen(theme.ACCENT, 3))
-        painter.drawLine(on_circle(knob - 12, self.angle()), on_circle(knob - 3, self.angle()))
+        painter.drawLine(on_circle(knob - 10, self.angle()), on_circle(knob - 3, self.angle()))
+        # The centre: always accent, a click on it resets.
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(theme.ACCENT))
+        painter.drawEllipse(center, self.CENTRE_RADIUS, self.CENTRE_RADIUS)
         if self.hasFocus():
             painter.setPen(_pen(theme.color(theme.ACCENT, 0.35), 1))
             painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawEllipse(center, knob - 16, knob - 16)
+            painter.drawEllipse(center, self.CENTRE_RADIUS + 2.5, self.CENTRE_RADIUS + 2.5)

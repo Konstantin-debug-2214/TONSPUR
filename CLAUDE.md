@@ -55,9 +55,9 @@ src/tonspur/
 | `formats.py` | Zielformate und Qualitätsstufen als Daten (Codec, Container, Bitrate/Qualität) |
 | `convert.py` | Extraktion, Konvertierung, Trimmen, Tape-Effekt, Gesangsentfernung als Filterkette |
 | `normalize.py` | Lautheit nach EBU R128, zweistufig: mit `loudnorm` messen, dann eine konstante Verstärkung per `volume`, begrenzt durch den True Peak |
-| `jobs.py` | Job-Queue, parallele Ausführung, Fortschritt, Abbruch, Gesamtstatus der Warteschlange |
-| `waveform.py` | Pegelspitzen für die Wellenform aus dekodiertem Audio berechnen |
-| `preview.py` | Vorschau-Audio als PCM mit derselben Filterkette wie der Export (Wiedergabe macht die GUI) |
+| `jobs.py` | Job-Queue, parallele Ausführung, Fortschritt, Abbruch, Gesamtstatus der Warteschlange; Ausschnitte als eigene Jobs unter ihrem Original (`add_clip`, `JobSnapshot.parent`) |
+| `waveform.py` | Pegelspitzen für die Wellenform aus mono dekodiertem Audio (8 kHz, über `ffmpeg.pipe_ffmpeg`), Cache je Datei (`WaveformCache`) |
+| `preview.py` | Vorschau als PCM-Datei (s16le) mit derselben Filterkette wie der Export; Normalisierung nur als Verstärkungswert `Preview.gain_db` (`apply_gain` beim Abspielen). Wiedergabe macht die GUI |
 | `metadata.py` | Tags lesen und schreiben mit mutagen |
 | `cover.py` | Cover lesen und einbetten |
 | `lookup.py` | MusicBrainz, AcoustID, Cover Art Archive |
@@ -68,13 +68,47 @@ src/tonspur/
 |---|---|
 | `theme.py` | Farb-Tokens, Textstile, Maße, Stylesheet, Laden der Schriften aus `gui/fonts/` |
 | `widgets.py` | selbst gezeichnete Bausteine (Pillen, runde Knöpfe, Schalter, Tempo-Drehregler, Symbole) |
-| `session.py` | Bindeglied zu `core`: `JobQueue`, Metadaten je Datei, Online-Suche; Ergebnisse der Worker-Threads kommen als Qt-Signale im GUI-Thread an |
-| `settings.py` | zuletzt gewählte Export-Einstellungen über `QSettings` merken und beim Start wiederherstellen (erster Start: MP3/320) |
-| `queue_panel.py`, `file_panel.py`, `export_tab.py`, `metadata_tab.py` | die Bereiche des Fensters |
-| `window.py`, `app.py` | Hauptfenster (Titelleistenfarbe, Info-Feld) und Einstieg |
+| `session.py` | Bindeglied zu `core`: `JobQueue`, je Datei Metadaten, Schnitt und Wellenform, Online-Suche, Rendern der Vorschau; Ergebnisse der Worker-Threads kommen als Qt-Signale im GUI-Thread an |
+| `waveform_view.py` | Wellenform mit zwei ziehbaren Schnittmarken, Wiedergabelinie und Zeitanzeige, Zeitleiste darunter |
+| `player.py` | spielt die PCM-Vorschau über QtMultimedia (`QAudioSink`) ab und meldet die Position in Sekunden der Quelldatei |
+| `settings.py` | zuletzt gewählte Export-Einstellungen (Format, Qualität, Normalisieren, Gesang entfernen, Tempo) über `QSettings` merken und beim Start wiederherstellen (erster Start: MP3/320) |
+| `queue_panel.py`, `file_panel.py`, `export_tab.py`, `metadata_tab.py` | die übrigen Bereiche des Fensters |
+| `shell.py` | Übergabe an die Windows-Shell: fertige Datei im Explorer zeigen (`explorer /select,`), Datei in den Papierkorb verschieben |
+| `window.py`, `app.py` | Hauptfenster (Titelleistenfarbe, Info-Feld, Zielordner) und Einstieg |
 
-- Die Einstellungen des Reiters „Export“ (Format, Qualität, Normalisieren, Tempo) gelten
-  für alle Dateien der Warteschlange; Tags und Cover gelten je Datei.
+- Die Einstellungen des Reiters „Export“ (Format, Qualität, Normalisieren, Gesang
+  entfernen, Tempo) gehören wie Tags, Cover und Schnittmarken zur Zeile (Original oder
+  Ausschnitt): `Session.options_for(job_id)`, geändert über `set_job_options`,
+  „Auf alle anwenden“ über `apply_to_all`. `Session.options` sind die zuletzt benutzten
+  Werte; neu hinzugefügte Dateien beginnen damit, und nur sie werden per `QSettings`
+  gemerkt. Ein neuer Ausschnitt übernimmt die Einstellungen seines Originals. Der Zielordner der Fußzeile (`Session.out_dir`, None = neben dem Original)
+  gilt für alle Zeilen und wird ebenfalls gemerkt.
+- Eine fertige Zeile wird wieder konvertierbar (`JobQueue.reopen`), sobald sich eine ihrer
+  Export-Einstellungen oder eine Schnittmarke ändert oder ihre Datei gelöscht wurde.
+- Entfernen (`JobQueue.remove`, `Session.remove`) bricht eine laufende Konvertierung der
+  Zeile ab und nimmt bei einem Original die Ausschnitte mit; Dateien bleiben. Gelöscht
+  wird nur eine Datei, die die Zeile selbst erzeugt hat, nach Rückfrage und in den
+  Papierkorb (`shell.move_to_trash`, `QFile.moveToTrash`), nie eine Quelldatei.
+- Eine Zeile merkt sich die Dateien, die sie erzeugt hat (`Session.outputs`). „Im Ordner
+  zeigen“ und „Datei löschen“ gelten der zuletzt erzeugten, die noch existiert
+  (`Session.last_output`), auch wenn die Zeile wieder wartet.
+- Arbeitsanzeige: Hüpfende Punkte (`widgets.draw_dots` mit Phase, `QTimer`, 1 s je
+  Durchlauf) heißen „arbeitet“ (Vorschau wird berechnet, Zeile wird analysiert), ruhende
+  nur „wartet“. Eine fertige Zeile mit Hinweisen (`JobSnapshot.notices`) zeigt ! in
+  `accent` statt ✓; Tooltip und Zeilenmenü nennen die Hinweise im Wortlaut, der
+  Gesamtstatus bleibt FERTIG. Job-Ids werden nicht
+  wiederverwendet; späte Meldungen zu entfernten Zeilen verwirft die Session.
+- „Gesang entfernen“ wirkt nur auf Stereodateien; bei anderen zeigt der Reiter „Export“
+  zusätzlich eine Hinweis-Pille (siehe Fachliche Regeln, Gesangsentfernung).
+- Die Vorschau wird erst beim Abspielen gerendert und bleibt gültig, solange Datei, Schnitt,
+  Tempo, Normalisieren und Gesang entfernen gleich bleiben. Ändert sich eines davon, stoppt
+  die Wiedergabe; beim nächsten Start wird neu gerendert. Format und Qualität sind in der
+  Vorschau nicht zu hören.
+- Die Zeitleiste legt ihre Texte selbst aus (`Timeline.texts()`): nichts überlappt, die
+  Position der Wiedergabelinie hat Vorrang, und die Zeiten stehen immer in der Reihenfolge
+  ihrer Positionen (Regeln in `docs/design.md`).
+- Alle Zeiten in der GUI (Schnitt, Wiedergabeposition) sind Sekunden der Quelldatei;
+  `Preview.source_time()`/`preview_time()` rechnen um.
 - Die Mindestgröße 1200 × 660 schließt die Titelleiste ein; der Fensterinhalt ist
   mindestens 1200 × 628 (`theme.TITLE_BAR_HEIGHT`).
 
@@ -96,8 +130,16 @@ src/tonspur/
   berechnen, im Hintergrund, pro Datei zwischenspeichern. Die Schnittmarken liefern
   Start- und Endzeit für das Trimmen.
 - **Gesangsentfernung:** Center-Kanal-Auslöschung (L−R) per `pan`-Filter. Nur für
-  Stereoquellen; bei Mono einen Hinweis zurückgeben statt eines Ergebnisses.
-  Keine KI-basierte Stem-Trennung.
+  Stereoquellen. Jede andere Quelle (Mono, mehr als zwei Kanäle) wird ohne den Effekt
+  konvertiert und das Ergebnis trägt einen Hinweis („Mono: Gesang entfernen nicht möglich,
+  Lied.wav ohne Effekt konvertiert.“); das gilt gleich für `convert()`, CLI, GUI und
+  Vorschau. Es gibt keinen fertigen Job ohne Ausgabedatei. Keine KI-basierte Stem-Trennung.
+- **Ausschnitte:** ein Ausschnitt ist ein eigener Job auf derselben Quelldatei mit eigenem
+  Start/Ende (`JobQueue.add_clip`, ohne zweite Analyse, in `jobs()` direkt unter dem
+  Original). `ExportSettings.clip` bzw. `convert(clip=True)` (CLI: `--clip`) benennt das
+  Ergebnis „<Original> – Ausschnitt 00.10–00.31.<ext>“ (`convert.clip_stem`, Zeiten der
+  Quelle beim Konvertieren). In der GUI übernimmt er Tags und Cover des Originals beim
+  Anlegen (`Session.add_clip`), teilt dessen Wellenform und ist danach unabhängig.
 - **Tags:** Interpret, Titel, Album, Jahr und Cover der Quelle werden beim Konvertieren
   übernommen, auch aus Videos. Gelesen wird mit mutagen, was mutagen nicht kennt (MKV,
   INFO-Chunk von WAV) kommt aus ffprobe. Manuelle Werte ersetzen einzelne Felder, ein
@@ -166,7 +208,9 @@ src/tonspur/
   für beide Skalierungen auf und prüfen mit `support.layout_problems`, dass nichts
   abgeschnitten ist und keine Scrollbar erscheint.
 - GUI-Tests laufen ohne sichtbares Fenster (`QT_QPA_PLATFORM=offscreen`) und ohne
-  pytest-qt; Online-Suche über `support.FakeLookup`. Auf das warten, was das Fenster
+  pytest-qt; Online-Suche über `support.FakeLookup`. Kein Test gibt Ton aus: die Fixture
+  `sinks` ersetzt `player.create_sink` durch `support.FakeSink`, dessen Zeit nur über
+  `advance()` vergeht. Auf das warten, was das Fenster
   zeigt (`wait_until`), nicht auf den Zustand der Queue: die Signale kommen später an.
 
 ## Externe Binaries

@@ -18,6 +18,7 @@ from tonspur.core.convert import (
     expected_duration,
     resolve_trim,
     semitones,
+    vocal_removal_notice,
 )
 from tonspur.core.errors import FfmpegError, SettingsError
 from tonspur.core.ffmpeg import Progress, find_binary, run_ffmpeg
@@ -261,18 +262,29 @@ def test_vocal_removal_keeps_the_sides(make_audio: Callable[..., Path]) -> None:
 
 
 @pytest.mark.ffmpeg
-@pytest.mark.parametrize(("channels", "word"), [(1, "mono"), (6, "6 Kanäle")])
-def test_vocal_removal_needs_stereo(
+@pytest.mark.parametrize(("channels", "word"), [(1, "Mono"), (6, "6 Kanäle")])
+def test_source_that_is_not_stereo_is_converted_without_vocal_removal(
     make_audio: Callable[..., Path], channels: int, word: str
 ) -> None:
     source = make_audio("Nicht stereo.wav", channels=channels)
 
-    result = convert(source, AudioFormat.MP3, remove_vocals=True)
+    result = convert(source, AudioFormat.FLAC, remove_vocals=True)
 
-    assert result.output is None
-    assert len(result.notices) == 1
-    assert "Stereoquelle" in result.notices[0] and word in result.notices[0]
-    assert sorted(p.name for p in source.parent.iterdir()) == ["Nicht stereo.wav"]
+    assert result.notices == (
+        f"{word}: Gesang entfernen nicht möglich, Nicht stereo.wav ohne Effekt konvertiert.",
+    )
+    # The file is there and sounds as it did: same channels, same tone, same level.
+    output = written(result)
+    stream = probe(output).audio
+    assert stream is not None and stream.channels == channels
+    assert dominant_frequency(output) == pytest.approx(440, rel=0.02)
+    assert max_volume(output) == pytest.approx(max_volume(source), abs=0.5)
+
+
+def test_vocal_removal_notice_without_a_channel_count() -> None:
+    assert vocal_removal_notice("Lied.mkv", None) == (
+        "Kein Stereo: Gesang entfernen nicht möglich, Lied.mkv ohne Effekt konvertiert."
+    )
 
 
 # --- Normalisation ---------------------------------------------------------------

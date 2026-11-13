@@ -35,7 +35,7 @@ TEMPO_MIN = 0.5
 TEMPO_MAX = 2.0
 
 # Used for the tape effect if ffprobe reports no sample rate.
-_FALLBACK_SAMPLE_RATE = 44100
+FALLBACK_SAMPLE_RATE = 44100
 
 # Centre cancellation: both channels get (L - R) / 2. Halving keeps L - R from clipping;
 # both channels stay in phase, so the result does not vanish on mono playback.
@@ -44,20 +44,35 @@ VOCAL_REMOVAL_FILTER = "pan=stereo|c0=0.5*c0-0.5*c1|c1=0.5*c0-0.5*c1"
 
 @dataclass(frozen=True)
 class ConvertResult:
-    output: Path | None
-    """The new file, or None if nothing was written (see notices)."""
+    output: Path
+    """The new file."""
     notices: tuple[str, ...] = ()
-    """User-facing hints, e.g. why vocal removal was not possible."""
+    """User-facing hints, e.g. that vocal removal was not possible."""
 
 
 # --- Paths -------------------------------------------------------------------
 
 
-def target_path(source: Path, fmt: AudioFormat, out_dir: Path | None = None) -> Path:
-    """Desired output path: source name with the new extension, in ``out_dir`` or next
-    to the source. Conflicts are resolved later by reserve_unique_path."""
+def target_path(
+    source: Path, fmt: AudioFormat, out_dir: Path | None = None, *, stem: str | None = None
+) -> Path:
+    """Desired output path: source name (or ``stem``) with the new extension, in
+    ``out_dir`` or next to the source. Conflicts are resolved later by
+    reserve_unique_path."""
     directory = out_dir if out_dir is not None else source.parent
-    return directory / f"{source.stem}{FORMATS[fmt].extension}"
+    return directory / f"{stem if stem is not None else source.stem}{FORMATS[fmt].extension}"
+
+
+def clip_stem(stem: str, start: float | None, end: float | None) -> str:
+    """File name (without extension) of a clip: "Lied – Ausschnitt 00.10–00.31".
+
+    The times are those of the source, written with dots because a file name on
+    Windows holds no colon. Without ``end`` (unknown length) only the start is named.
+    """
+    times = format_time(start or 0.0).replace(":", ".")
+    if end is not None:
+        times += "–" + format_time(end).replace(":", ".")
+    return f"{stem} – Ausschnitt {times}"
 
 
 def reserve_unique_path(path: Path) -> Path:
@@ -135,7 +150,7 @@ def build_filters(
     remove_vocals: bool = False,
 ) -> list[str]:
     """Filter chain for trim, tape effect and vocal removal (normalisation is added
-    by convert after measuring). Shared with the preview later on."""
+    by convert after measuring). Shared with preview.py."""
     filters: list[str] = []
     if start or end is not None:
         bounds = []
@@ -153,12 +168,15 @@ def build_filters(
     return filters
 
 
-def _vocal_notice(name: str, channels: int | None) -> str:
-    what = "mono" if channels == 1 else f"hat {channels or 'unbekannt viele'} Kanäle"
-    return (
-        f"Gesangsentfernung braucht eine Stereoquelle, {name} {what}. "
-        "Die Datei wurde nicht konvertiert."
-    )
+def vocal_removal_notice(name: str, channels: int | None) -> str:
+    """Hint for a source that is not stereo: it is converted without vocal removal."""
+    if channels == 1:
+        what = "Mono"
+    elif channels:
+        what = f"{channels} Kanäle"
+    else:
+        what = "Kein Stereo"
+    return f"{what}: Gesang entfernen nicht möglich, {name} ohne Effekt konvertiert."
 
 
 def _scaled(
@@ -267,6 +285,7 @@ def convert(
     tempo: float = 1.0,
     remove_vocals: bool = False,
     normalize: bool = False,
+    clip: bool = False,
     tags: Tags | None = None,
     cover_image: Path | None = None,
     source_cover: bool = True,
@@ -287,8 +306,10 @@ def convert(
     the centre of stereo sources, ``normalize`` brings the edited signal to
     TARGET_LUFS in two passes with one constant gain; if the peaks would exceed
     TARGET_TRUE_PEAK, it stays quieter and a notice says so (normalize.py).
-    Vocal removal on a non-stereo source writes no file
-    and returns a notice instead.
+    A source that is not stereo is converted without vocal removal; a notice says so.
+
+    ``clip`` names the result as a part of the source, with the trim times in the file
+    name: "Lied – Ausschnitt 00.10–00.31.mp3" (clip_stem).
 
     Artist, title, album, year, unsynchronised lyrics and the cover of the source
     are carried over, also from videos. Fields of ``tags`` that are not None replace
@@ -315,16 +336,21 @@ def convert(
     stream = info.audio
     if stream is None:
         raise ConversionError(f"{source.name} enthält keine Tonspur.")
+    notices: list[str] = []
     if remove_vocals and stream.channels != 2:
-        return ConvertResult(output=None, notices=(_vocal_notice(source.name, stream.channels),))
+        # Centre cancellation needs two channels; the file is converted without it.
+        notices.append(vocal_removal_notice(source.name, stream.channels))
+        remove_vocals = False
 
     start, end = resolve_trim(start, end, info.duration, source.name)
-    sample_rate = stream.sample_rate or _FALLBACK_SAMPLE_RATE
+    sample_rate = stream.sample_rate or FALLBACK_SAMPLE_RATE
     filters = build_filters(
         sample_rate=sample_rate, start=start, end=end, tempo=tempo, remove_vocals=remove_vocals
     )
     duration = expected_duration(info.duration, start, end, tempo)
-    notices: list[str] = []
+    stem = (
+        clip_stem(source.stem, start, end if end is not None else info.duration) if clip else None
+    )
 
     source_tags = _source_tags(source, info)
     online_cover: Cover | None = None
@@ -349,10 +375,7 @@ def convert(
             cancel=cancel,
         )
         if measurement.is_silent:
-            notices.append(
-                f"{source.name} ist nach der Bearbeitung zu leise zum Normalisieren, "
-                "die Lautstärke bleibt unverändert."
-            )
+            notices.append(loudness.silence_notice(source.name))
         else:
             plan = loudness.plan_gain(measurement)
             filters.append(plan.filter)
@@ -363,7 +386,7 @@ def convert(
     directory = out_dir if out_dir is not None else source.parent
     try:
         directory.mkdir(parents=True, exist_ok=True)
-        target = reserve_unique_path(target_path(source, fmt, out_dir))
+        target = reserve_unique_path(target_path(source, fmt, out_dir, stem=stem))
     except OSError as exc:
         raise ConversionError(f"Zielordner {directory} ist nicht beschreibbar: {exc}") from exc
 

@@ -16,21 +16,25 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QBuffer, QIODevice, QPointF, QRectF, Qt  # noqa: E402
+from PySide6.QtCore import QBuffer, QIODevice, QPoint, QPointF, QRect, QRectF, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QImage, QPainter  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
-from support import FakeLookup, layout_problems, wait_until  # noqa: E402
+from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
+from support import FakeLookup, FakeSink, drag, layout_problems, wait_until  # noqa: E402
 
 from tonspur.core import lookup  # noqa: E402
 from tonspur.core.ffmpeg import find_binary  # noqa: E402
 from tonspur.core.formats import AudioFormat  # noqa: E402
 from tonspur.core.jobs import JobState  # noqa: E402
+from tonspur.gui import player  # noqa: E402
 from tonspur.gui.app import prepare  # noqa: E402
 from tonspur.gui.session import LookupState, Session  # noqa: E402
 from tonspur.gui.window import MainWindow  # noqa: E402
 
 DEMO_FILES = ("Strassenlicht.mp3", "Blaue_Stunde.wav", "Nachtfahrt.wav")
 DEMO_DURATION = 232  # 03:52, as in the mockup
+# A tone that swells and fades, so the waveform has a shape.
+DEMO_SIGNAL = "(0.3+0.2*sin(2*PI*t/47)+0.15*sin(2*PI*t/13)+0.1*sin(2*PI*t/5))*sin(2*PI*220*t)"
+DEMO_TRIM = (41.0, 208.0)  # 00:41 and 03:28, as in the mockup
 
 
 def demo_cover() -> bytes:
@@ -60,8 +64,8 @@ def make_demo_media(folder: Path) -> list[Path]:
         target = folder / name
         title = target.stem.replace("_", " ")
         command = [str(find_binary("ffmpeg")), "-hide_banner", "-loglevel", "error", "-y"]
-        command += ["-f", "lavfi", "-i", f"sine=frequency=220:duration={DEMO_DURATION}"]
-        command += ["-ar", "8000", "-ac", "2"]
+        command += ["-f", "lavfi", "-i", f"aevalsrc={DEMO_SIGNAL}:s=8000:d={DEMO_DURATION}"]
+        command += ["-ac", "2"]
         command += ["-metadata", f"title={title}", "-metadata", "artist=Stadtlicht", str(target)]
         subprocess.run(command, check=True, stdin=subprocess.DEVNULL, capture_output=True)
         paths.append(target)
@@ -82,21 +86,34 @@ def render(out_dir: Path) -> dict[str, dict[str, object]]:
         fake.add_recording("Stadtlicht", Path(name).stem.replace("_", " "), "Blaue Stunde", "2011")
     lookup._default_service = fake.service
     os.environ.pop(lookup.ACOUSTID_KEY_ENV, None)  # text search only, no fpcalc
+    # Nothing is heard: playback goes to a silent sink whose time passes on demand.
+    sinks: list[FakeSink] = []
+    player.create_sink = lambda audio_format: sinks.append(FakeSink(audio_format)) or sinks[-1]
 
     with tempfile.TemporaryDirectory(prefix="tonspur-screenshots-") as folder:
         window = MainWindow(Session(max_workers=2))
         window.show()
         session = window.session
 
-        def shoot(name: str) -> None:
-            app.processEvents()
+        def shoot(name: str, popup: QWidget | None = None) -> None:
+            """Save the window; a ``popup`` (a window of its own) is painted on top."""
+            for _ in range(5):  # a list that grew takes a few rounds to settle
+                app.processEvents()
             pixmap = window.grab()
+            problems = layout_problems(window)
+            if popup is not None:
+                corner = popup.pos() - window.mapToGlobal(QPoint(0, 0))
+                inside = window.rect().contains(QRect(corner, popup.size()))
+                problems = [] if inside else [f"popup reaches outside the window ({corner})"]
+                painter = QPainter(pixmap)
+                painter.drawPixmap(corner, popup.grab())
+                painter.end()
             pixmap.save(str(out_dir / f"{name}{suffix}.png"))
             report[name] = {
                 "file": f"{name}{suffix}.png",
                 "pixels": [pixmap.width(), pixmap.height()],
                 "logical": [window.width(), window.height()],
-                "problems": layout_problems(window),
+                "problems": problems,
             }
 
         def searched(job_id: int) -> bool:
@@ -106,13 +123,25 @@ def render(out_dir: Path) -> dict[str, dict[str, object]]:
 
         first, second, third = make_demo_media(Path(folder))
         # As in the mockup: the first file is done, two are still to be converted.
+        # It becomes a WAV, which cannot carry the cover that was found: a notice.
         (first_id,) = window.add_files([first])
         wait_until(lambda: searched(first_id))
+        window.export_tab.format_buttons[AudioFormat.WAV].click()
         session.convert()
         wait_until(lambda: session.job(first_id).state is JobState.DONE)
-        _, third_id = window.add_files([second, third])
+        second_id, third_id = window.add_files([second, third])
+        # Every row has its own target format.
+        window.select(second_id)
+        window.export_tab.format_buttons[AudioFormat.FLAC].click()
         window.select(third_id)
         wait_until(lambda: all(searched(job.id) for job in session.jobs()))
+        wait_until(lambda: window.waveform.waveform() is not None)
+
+        # Drag the two markers to where the mockup has them.
+        waveform = window.waveform
+        for index, seconds in enumerate(DEMO_TRIM):
+            start = QPoint(waveform.marker_x(index), 60)
+            drag(waveform, start, QPoint(round(waveform.x_at(seconds)), 60))
 
         export = window.export_tab
         export.format_buttons[AudioFormat.M4A].click()
@@ -125,6 +154,7 @@ def render(out_dir: Path) -> dict[str, dict[str, object]]:
         window.tab_bar.setCurrentIndex(0)
         export.format_buttons[AudioFormat.WAV].click()
         export.tempo_dial.setTempo(1.26)
+        waveform.seekRequested.emit(96.0)  # a click into the waveform: the position line
         shoot("export-wav-tempo")
 
         window.tab_bar.setCurrentIndex(1)
@@ -136,6 +166,36 @@ def render(out_dir: Path) -> dict[str, dict[str, object]]:
         window.tab_bar.setCurrentIndex(0)
         window.info_button.click()
         shoot("info")
+
+        # While playing, with both markers at the edges: the line has just left the
+        # first one, so the time at its foot stands where "00:00" would be.
+        window.info_button.click()
+        # The part between the markers as a row of its own, selected.
+        clip_id = window.make_clip()
+        assert clip_id is not None
+        window.select(clip_id)
+        shoot("ausschnitt")
+
+        # The menu of a finished row with a notice, opened with a right click.
+        assert session.job(first_id).notices
+        rows = window.queue_panel.list.rows
+        spot = rows.row_rect(0).center()
+        window.queue_panel.show_context_menu(first_id, rows.mapToGlobal(spot))
+        menu = window.queue_panel.menu
+        assert menu is not None
+        shoot("zeilenmenue", menu)
+        menu.close()
+
+        window.select(third_id)
+        for index, x in enumerate((-40, waveform.width() + 40)):
+            drag(waveform, QPoint(waveform.marker_x(index), 60), QPoint(x, 60))
+        export.tempo_dial.reset()
+        export.normalize_switch.click()  # off: the preview is rendered much faster
+        window.restart_playback()
+        wait_until(window.player.is_playing)
+        sinks[-1].advance(4.0)
+        wait_until(lambda: window.timeline.position_text() == "00:04")
+        shoot("wiedergabe")
 
         window.close()
     return report

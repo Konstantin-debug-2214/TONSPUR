@@ -2,6 +2,7 @@
 under HKEY_CURRENT_USER\\Software\\Tonspur\\Tonspur)."""
 
 import logging
+from pathlib import Path
 
 from PySide6.QtCore import QSettings
 
@@ -18,6 +19,8 @@ _FORMAT = "export/format"
 _QUALITY = "export/quality"
 _NORMALIZE = "export/normalize"
 _TEMPO = "export/tempo"
+_REMOVE_VOCALS = "export/remove_vocals"
+_OUT_DIR = "export/out_dir"
 
 
 def user_settings() -> QSettings:
@@ -46,8 +49,15 @@ def load_options(settings: QSettings) -> ExportOptions:
     if not TEMPO_MIN <= tempo <= TEMPO_MAX:  # also false for NaN
         tempo = default.tempo
     # The registry and INI files hand booleans back as text.
-    normalize = str(settings.value(_NORMALIZE, default.normalize)).lower() in ("true", "1")
-    return ExportOptions(format=fmt, quality=quality, normalize=normalize, tempo=tempo)
+    normalize = _stored_bool(settings, _NORMALIZE, default.normalize)
+    remove_vocals = _stored_bool(settings, _REMOVE_VOCALS, default.remove_vocals)
+    return ExportOptions(
+        format=fmt, quality=quality, normalize=normalize, tempo=tempo, remove_vocals=remove_vocals
+    )
+
+
+def _stored_bool(settings: QSettings, key: str, default: bool) -> bool:
+    return str(settings.value(key, default)).lower() in ("true", "1")
 
 
 def save_options(settings: QSettings, options: ExportOptions) -> None:
@@ -55,3 +65,21 @@ def save_options(settings: QSettings, options: ExportOptions) -> None:
     settings.setValue(_QUALITY, options.quality)
     settings.setValue(_NORMALIZE, options.normalize)
     settings.setValue(_TEMPO, options.tempo)
+    settings.setValue(_REMOVE_VOCALS, options.remove_vocals)
+
+
+def load_out_dir(settings: QSettings) -> Path | None:
+    """The target folder chosen last; None = next to each source file. A folder that
+    is gone (a removed drive, a deleted folder) counts as not chosen."""
+    stored = str(settings.value(_OUT_DIR, "") or "")
+    if not stored:
+        return None
+    folder = Path(stored)
+    try:
+        return folder if folder.is_dir() else None
+    except OSError:
+        return None
+
+
+def save_out_dir(settings: QSettings, out_dir: Path | None) -> None:
+    settings.setValue(_OUT_DIR, str(out_dir) if out_dir is not None else "")

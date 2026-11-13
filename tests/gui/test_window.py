@@ -16,7 +16,7 @@ from PySide6.QtCore import QEvent, QPoint, QPointF, QSettings, Qt
 from PySide6.QtGui import QFontInfo, QMouseEvent, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QWidget
-from support import FakeLookup, layout_problems, wait_until
+from support import FakeLookup, drag, layout_problems, wait_until
 
 from tonspur.core.formats import AudioFormat
 from tonspur.core.jobs import ExportSettings, JobSnapshot, JobState, QueuePhase, QueueStatus
@@ -44,25 +44,6 @@ def settle() -> None:
     """Let Qt finish laying out, which can take more than one round of events."""
     for _ in range(3):
         QApplication.processEvents()
-
-
-def drag(widget: QWidget, start: QPoint, end: QPoint) -> None:
-    """Press at ``start``, move to ``end`` in small steps and release."""
-    QTest.mousePress(widget, Qt.MouseButton.LeftButton, pos=start)
-    steps = 12
-    for step in range(1, steps + 1):
-        point = QPointF(start) + (QPointF(end) - QPointF(start)) * step / steps
-        move = QMouseEvent(
-            QEvent.Type.MouseMove,
-            point,
-            widget.mapToGlobal(point),
-            Qt.MouseButton.NoButton,
-            Qt.MouseButton.LeftButton,
-            Qt.KeyboardModifier.NoModifier,
-        )
-        QApplication.sendEvent(widget, move)
-    QTest.mouseRelease(widget, Qt.MouseButton.LeftButton, pos=end)
-    QApplication.processEvents()
 
 
 def snapshot(job_id: int, name: str, state: JobState = JobState.READY) -> JobSnapshot:
@@ -274,7 +255,7 @@ def ini_settings(tmp_path: Path) -> QSettings:
 
 def test_first_start_uses_mp3_at_320(tmp_path: Path) -> None:
     assert load_options(ini_settings(tmp_path)) == ExportOptions(
-        format=AudioFormat.MP3, quality=320, normalize=False, tempo=1.0
+        format=AudioFormat.MP3, quality=320, normalize=False, tempo=1.0, remove_vocals=False
     )
 
 
@@ -290,19 +271,22 @@ def test_export_settings_are_restored_at_the_next_start(
     click(tab.format_buttons[AudioFormat.OGG])
     click(tab.quality_buttons[192])
     click(tab.normalize_switch)
+    click(tab.vocals_switch)
     tab.tempo_dial.setTempo(0.84)
     first.close()
 
     second = MainWindow(Session(max_workers=1), settings=ini_settings(tmp_path))
     second.show()
     qapp.processEvents()
-    expected = ExportOptions(format=AudioFormat.OGG, quality=192, normalize=True, tempo=0.84)
+    expected = ExportOptions(
+        format=AudioFormat.OGG, quality=192, normalize=True, tempo=0.84, remove_vocals=True
+    )
     tab = second.export_tab
 
     assert second.session.options == tab.options() == expected
     assert tab.format_buttons[AudioFormat.OGG].isChecked()
     assert tab.quality_buttons[192].isChecked()
-    assert tab.normalize_switch.isChecked()
+    assert tab.normalize_switch.isChecked() and tab.vocals_switch.isChecked()
     assert tab.tempo_dial.tempo() == 0.84 and tab.tempo_value.text() == "0,84×"
     second.close()
 
@@ -342,6 +326,54 @@ def test_window_without_settings_stores_nothing(window: MainWindow) -> None:
     click(window.export_tab.format_buttons[AudioFormat.FLAC])
 
     assert window.session.options.format is AudioFormat.FLAC
+
+
+def test_vocal_removal_switch(window: MainWindow) -> None:
+    tab = window.export_tab
+    switch = tab.vocals_switch
+    below = (
+        switch.mapTo(window, QPoint(0, 0)).y()
+        - tab.normalize_switch.mapTo(window, QPoint(0, 0)).y()
+    )
+    assert not switch.isChecked() and not window.session.options.remove_vocals
+    assert below > tab.normalize_switch.height(), "below the normalisation switch"
+    assert switch.x() == tab.normalize_switch.x()
+    assert not tab.vocals_hint.isVisible()
+
+    click(switch)
+
+    assert switch.isChecked() and window.session.options.remove_vocals
+    assert not tab.vocals_hint.isVisible(), "no file, no hint"
+    assert layout_problems(window) == []
+
+    click(switch)
+    assert not window.session.options.remove_vocals
+
+
+@pytest.mark.parametrize(
+    ("channels", "hint"), [(1, "Mono: nicht möglich"), (6, "Kein Stereo: nicht möglich")]
+)
+def test_vocal_removal_hint_for_files_that_are_not_stereo(
+    window: MainWindow, channels: int, hint: str
+) -> None:
+    tab = window.export_tab
+    place = tab.tempo_dial.mapTo(window, QPoint(0, 0))
+
+    tab.set_source_channels(channels)
+    assert not tab.vocals_hint.isVisible(), "only while the switch is on"
+
+    click(tab.vocals_switch)
+
+    assert tab.vocals_hint.isVisible() and tab.vocals_hint.text() == hint
+    assert tab.tempo_dial.mapTo(window, QPoint(0, 0)) == place, "nothing moves"
+    assert layout_problems(window) == []
+
+    tab.set_source_channels(2)
+    assert not tab.vocals_hint.isVisible()
+    tab.set_source_channels(channels)
+    assert tab.vocals_hint.isVisible()
+    tab.set_source_channels(None)
+    assert not tab.vocals_hint.isVisible()
 
 
 # --- Tempo dial --------------------------------------------------------------
@@ -394,11 +426,91 @@ def test_dial_is_dragged_vertically(window: MainWindow) -> None:
     assert dial.tempo() == 1.0, "dragging through the centre snaps in"
 
 
+def test_dial_is_dragged_horizontally(window: MainWindow) -> None:
+    dial = window.export_tab.tempo_dial
+    edge = QPoint(8, 8)  # away from the centre, which is a button of its own
+
+    drag(dial, edge, edge + QPoint(TempoDial.DRAG_PIXELS // 2, 0))
+    assert dial.tempo() == pytest.approx(math.sqrt(2), abs=0.01), "to the right is faster"
+    assert window.session.options.tempo == dial.tempo()
+
+    drag(dial, edge, edge - QPoint(TempoDial.DRAG_PIXELS, 0))
+    assert dial.tempo() == pytest.approx(1 / math.sqrt(2), abs=0.01), "to the left is slower"
+
+    drag(dial, edge, edge - QPoint(400, 0))
+    assert dial.tempo() == 0.5
+
+    # Right and up add up, right and down cancel each other.
+    dial.reset()
+    quarter = TempoDial.DRAG_PIXELS // 4
+    drag(dial, edge, edge + QPoint(quarter, -quarter))
+    assert dial.tempo() == pytest.approx(math.sqrt(2), abs=0.02)
+    dial.reset()
+    drag(dial, edge, edge + QPoint(40, 40))
+    assert dial.tempo() == 1.0
+
+
+def test_dial_centre_is_accent_and_resets_on_a_click(window: MainWindow) -> None:
+    tab = window.export_tab
+    dial = tab.tempo_dial
+    centre = dial.centre().toPoint()
+
+    def centre_colour() -> str:
+        return dial.grab().toImage().pixelColor(centre).name().upper()
+
+    assert centre_colour() == theme.ACCENT, "also at the original tempo"
+    dial.setTempo(1.5)
+    assert centre_colour() == theme.ACCENT
+    assert dial.grab().toImage().pixelColor(centre + QPoint(0, 14)).name().upper() == theme.SURFACE
+
+    click(dial, centre)
+
+    assert dial.tempo() == 1.0 and window.session.options.tempo == 1.0
+    assert tab.tempo_value.text() == "1,00×"
+
+    # Anywhere else a click changes nothing.
+    dial.setTempo(1.5)
+    click(dial, QPoint(8, 8))
+    click(dial, centre + QPoint(0, 16))
+    assert dial.tempo() == 1.5
+
+    # A drag that begins on the centre is a drag, not a click.
+    drag(dial, centre, centre + QPoint(30, 0))
+    assert dial.tempo() > 1.5
+
+    # Pressed on the centre, released elsewhere after a tiny slip: nothing.
+    dial.setTempo(1.5)
+    QTest.mousePress(dial, Qt.MouseButton.LeftButton, pos=centre)
+    QTest.mouseRelease(dial, Qt.MouseButton.LeftButton, pos=centre + QPoint(2, 1))
+    assert dial.tempo() == 1.0, "a click may slip by a pixel or two"
+
+
+def test_dial_shows_a_hand_over_its_centre(window: MainWindow) -> None:
+    dial = window.export_tab.tempo_dial
+
+    def hover(point: QPoint) -> Qt.CursorShape:
+        move = QMouseEvent(
+            QEvent.Type.MouseMove,
+            QPointF(point),
+            QPointF(dial.mapToGlobal(point)),
+            Qt.MouseButton.NoButton,
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        QApplication.sendEvent(dial, move)
+        return dial.cursor().shape()
+
+    assert hover(dial.centre().toPoint()) is Qt.CursorShape.PointingHandCursor
+    assert hover(QPoint(6, 6)) is Qt.CursorShape.SizeAllCursor
+    assert hover(dial.centre().toPoint() + QPoint(4, 3)) is Qt.CursorShape.PointingHandCursor
+    assert dial.tempo() == 1.0, "hovering changes nothing"
+
+
 def test_dial_double_click_wheel_and_keys(window: MainWindow) -> None:
     dial = window.export_tab.tempo_dial
     dial.setTempo(1.5)
 
-    QTest.mouseDClick(dial, Qt.MouseButton.LeftButton)
+    QTest.mouseDClick(dial, Qt.MouseButton.LeftButton, pos=QPoint(8, 8))
     assert dial.tempo() == 1.0
 
     centre = QPointF(dial.rect().center())
@@ -428,9 +540,7 @@ def test_tempo_readout(window: MainWindow) -> None:
 
     assert tab.tempo_value.text() == "1,00×"
     assert tab.tempo_value.property("tone") == "ink"
-    assert (
-        tab.tempo_note.text() == ORIGINAL_TEMPO_NOTE == "Originaltempo · Doppelklick setzt zurück"
-    )
+    assert tab.tempo_note.text() == ORIGINAL_TEMPO_NOTE == "Originaltempo\nMitte setzt zurück"
 
     for tempo, value, note in [
         (2.0, "2,00×", "Tonhöhe +12,0 Halbtöne"),
@@ -446,6 +556,14 @@ def test_tempo_readout(window: MainWindow) -> None:
 
     tab.tempo_dial.reset()
     assert tab.tempo_value.property("tone") == "ink"
+    # Two lines on purpose, and both fit.
+    note = tab.tempo_note
+    assert note.text().splitlines() == ["Originaltempo", "Mitte setzt zurück"]
+    assert all(
+        note.fontMetrics().horizontalAdvance(line) <= note.width()
+        for line in note.text().splitlines()
+    )
+    assert note.heightForWidth(note.width()) <= note.height()
 
 
 # --- Queue: display ----------------------------------------------------------
@@ -565,7 +683,7 @@ def test_files_are_analysed_searched_and_converted(
         "Nachtfahrt.wav",
         "00:03",
     )
-    assert (window.timeline.start.text(), window.timeline.end.text()) == ("00:00", "00:03")
+    assert (window.timeline.start_text(), window.timeline.end_text()) == ("00:00", "00:03")
     window.tab_bar.setCurrentIndex(1)
     tab = window.metadata_tab
     assert tab.tags() == Tags(
@@ -578,6 +696,7 @@ def test_files_are_analysed_searched_and_converted(
 
     QTest.keyClicks(tab.fields["album"], " (Remaster)")
     click(window.export_tab.format_buttons[AudioFormat.FLAC])
+    click(window.export_tab.apply_button)
     click(window.main_button)
     # Wait for what the window shows: the last signals arrive after the last job.
     wait_until(lambda: window.queue_panel.heading.status.text() == "FERTIG")
@@ -734,7 +853,16 @@ def test_screenshots_show_nothing_cut_off(tmp_path: Path, scale: str) -> None:
     assert result.returncode == 0, result.stderr.decode("utf-8", "replace")
     report = json.loads(result.stdout)
     factor = float(scale)
-    assert set(report) >= {"leer", "export", "metadaten", "export-wav-tempo", "info"}
+    assert set(report) >= {
+        "leer",
+        "export",
+        "metadaten",
+        "export-wav-tempo",
+        "info",
+        "ausschnitt",
+        "zeilenmenue",
+        "wiedergabe",
+    }
     for name, shot in report.items():
         assert shot["logical"] == [1200, CLIENT_HEIGHT], name
         assert shot["pixels"] == [round(1200 * factor), round(CLIENT_HEIGHT * factor)], name

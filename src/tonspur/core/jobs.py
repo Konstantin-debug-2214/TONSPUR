@@ -81,6 +81,8 @@ class ExportSettings:
     remove_vocals: bool = False
     normalize: bool = False
     """Loudness normalisation to normalize.TARGET_LUFS."""
+    clip: bool = False
+    """Name the result as a clip, with the trim times in the file name."""
     tags: Tags = Tags()
     """Manual tags; fields that are not None replace the source's ("" clears)."""
     cover_image: Path | None = None
@@ -122,11 +124,13 @@ class JobSnapshot:
     """0..1 within the current conversion."""
     info: ProbeResult | None
     output: Path | None
-    """The new file; None while not done, or if a notice explains why none was written."""
+    """The new file; None while the job is not done."""
     error: str | None
     """User-facing message when state is FAILED."""
     notices: tuple[str, ...] = ()
-    """User-facing hints of a finished job (no error), e.g. vocal removal on mono."""
+    """User-facing hints of a finished job (no error), e.g. no vocal removal on mono."""
+    parent: int | None = None
+    """For a clip: the job of the file it is cut from (JobQueue.add_clip)."""
 
 
 class QueuePhase(StrEnum):
@@ -186,6 +190,7 @@ class _Job:
     output: Path | None = None
     error: str | None = None
     notices: tuple[str, ...] = ()
+    parent: int | None = None
     cancel: threading.Event = field(default_factory=threading.Event)
     future: Future[None] | None = None
 
@@ -200,6 +205,7 @@ class _Job:
             output=self.output,
             error=self.error,
             notices=self.notices,
+            parent=self.parent,
         )
 
 
@@ -226,6 +232,7 @@ class JobQueue:
         self._notify_lock = threading.RLock()
 
         self._jobs: dict[int, _Job] = {}
+        self._order: list[int] = []  # as listed: every clip below its original
         self._next_id = 1
         self._run_ids: list[int] = []
         self._analyzing = 0
@@ -255,8 +262,9 @@ class JobQueue:
     # --- Queries ------------------------------------------------------------
 
     def jobs(self) -> list[JobSnapshot]:
+        """All jobs in the order they were added; clips follow their original."""
         with self._lock:
-            return [job.snapshot() for job in self._jobs.values()]
+            return [self._jobs[job_id].snapshot() for job_id in self._order]
 
     def job(self, job_id: int) -> JobSnapshot:
         with self._lock:
@@ -281,6 +289,7 @@ class JobQueue:
                 job = _Job(id=self._next_id, source=source, settings=settings)
                 self._next_id += 1
                 self._jobs[job.id] = job
+                self._order.append(job.id)
                 new_jobs.append(job)
             self._analyzing += len(new_jobs)
             ids = [job.id for job in new_jobs]
@@ -288,6 +297,44 @@ class JobQueue:
         for job_id in ids:
             self._analysis_pool.submit(self._analyze, job_id)
         return ids
+
+    def add_clip(self, job_id: int, settings: ExportSettings) -> int:
+        """Add a further job for the file of ``job_id``, usually a part of it
+        (``settings.start``/``end``, ``settings.clip``). Returns its id.
+
+        The new job needs no analysis and is listed below its original, after the
+        clips that are already there. The clip of a clip belongs to the same original.
+
+        Raises SettingsError if ``settings`` are invalid and ValueError if the file
+        has not been analysed or holds no audio.
+        """
+        settings.validate()
+        with self._lock:
+            self._ensure_open()
+            origin = self._jobs[job_id]
+            if origin.parent is not None:
+                origin = self._jobs[origin.parent]
+            if origin.info is None or origin.info.audio is None:
+                raise ValueError("only an analysed file with audio can be cut")
+            job = _Job(
+                id=self._next_id,
+                source=origin.source,
+                settings=settings,
+                state=JobState.READY,
+                info=origin.info,
+                parent=origin.id,
+            )
+            self._next_id += 1
+            self._jobs[job.id] = job
+            position = self._order.index(origin.id) + 1
+            while (
+                position < len(self._order)
+                and self._jobs[self._order[position]].parent == origin.id
+            ):
+                position += 1
+            self._order.insert(position, job.id)
+        self._notify([job.id])
+        return job.id
 
     def set_settings(self, job_id: int, settings: ExportSettings) -> None:
         """Replace the settings of a job, e.g. before converting it (again).
@@ -302,6 +349,34 @@ class JobQueue:
                 raise RuntimeError("settings of a job cannot change while it is converted")
             job.settings = settings
         self._notify([job_id])
+
+    def reopen(self, job_id: int) -> bool:
+        """Make a finished job convertible again, e.g. because its settings changed.
+        The file it wrote stays; the next conversion gets a new name. Returns False
+        if the job is not done."""
+        with self._lock:
+            job = self._jobs[job_id]
+            if job.state is not JobState.DONE:
+                return False
+            job.state = JobState.READY
+            job.progress = 0.0
+            job.output = None
+            job.notices = ()
+        self._notify([job_id])
+        return True
+
+    def remove(self, job_id: int) -> list[int]:
+        """Take a job out of the queue, together with its clips. Whatever of them is
+        being converted is cancelled first (ffmpeg stops, the unfinished file is
+        deleted). Files that are already written stay. Returns the removed ids."""
+        with self._lock:
+            ids = [job_id] + [job.id for job in self._jobs.values() if job.parent == job_id]
+            for removed in ids:
+                self._cancel_locked(self._jobs[removed])
+                del self._jobs[removed]
+                self._order.remove(removed)
+        self._notify([])
+        return ids
 
     def start(self) -> int:
         """Convert all analysed jobs that are not done yet (ready, cancelled or
@@ -365,7 +440,12 @@ class JobQueue:
 
     def _analyze(self, job_id: int) -> None:
         with self._lock:
-            source = self._jobs[job_id].source
+            known = self._jobs.get(job_id)
+            if known is None:  # removed in the meantime
+                self._analyzing -= 1
+                self._idle.notify_all()
+                return
+            source = known.source
         info: ProbeResult | None = None
         error: str | None = None
         try:
@@ -379,17 +459,21 @@ class JobQueue:
             error = f"Unerwarteter Fehler bei {source.name}: {exc}"
 
         with self._lock:
-            job = self._jobs[job_id]
-            job.info = info
-            job.state = JobState.READY if error is None else JobState.FAILED
-            job.error = error
+            job = self._jobs.get(job_id)
+            if job is not None:
+                job.info = info
+                job.state = JobState.READY if error is None else JobState.FAILED
+                job.error = error
             self._analyzing -= 1
             self._idle.notify_all()
         self._notify([job_id])
 
     def _convert(self, job_id: int) -> None:
         with self._lock:
-            job = self._jobs[job_id]
+            job = self._jobs.get(job_id)
+            if job is None:  # removed while it waited for a worker
+                self._finish_conversion_locked()
+                return
             if job.cancel.is_set():
                 job.state = JobState.CANCELLED
                 self._finish_conversion_locked()
@@ -417,6 +501,7 @@ class JobQueue:
                 tempo=settings.tempo,
                 remove_vocals=settings.remove_vocals,
                 normalize=settings.normalize,
+                clip=settings.clip,
                 tags=settings.tags,
                 cover_image=settings.cover_image,
                 source_cover=settings.source_cover,
@@ -436,12 +521,13 @@ class JobQueue:
             error = f"Unerwarteter Fehler bei {source.name}: {exc}"
 
         with self._lock:
-            job = self._jobs[job_id]
-            job.state = state
-            job.output = output
-            job.error = error
-            job.notices = notices
-            job.progress = 1.0 if state is JobState.DONE else 0.0
+            finished = self._jobs.get(job_id)
+            if finished is not None:  # else removed while it ran
+                finished.state = state
+                finished.output = output
+                finished.error = error
+                finished.notices = notices
+                finished.progress = 1.0 if state is JobState.DONE else 0.0
             self._finish_conversion_locked()
         self._notify([job_id])
 
@@ -449,7 +535,9 @@ class JobQueue:
         if progress.fraction is None:
             return
         with self._lock:
-            self._jobs[job_id].progress = progress.fraction
+            job = self._jobs.get(job_id)
+            if job is not None:
+                job.progress = progress.fraction
         self._notify([job_id])
 
     # --- Internals ----------------------------------------------------------
@@ -478,7 +566,7 @@ class JobQueue:
         jobs = list(self._jobs.values())
         failed = sum(job.state is JobState.FAILED for job in jobs)
         running = sum(job.state is JobState.RUNNING for job in jobs)
-        run = [self._jobs[job_id] for job_id in self._run_ids]
+        run = [self._jobs[job_id] for job_id in self._run_ids if job_id in self._jobs]
         finished = sum(job.state in _FINISHED_STATES for job in run)
 
         if self._converting:
@@ -506,7 +594,9 @@ class JobQueue:
             return
         with self._notify_lock:
             with self._lock:
-                snapshots = [self._jobs[job_id].snapshot() for job_id in job_ids]
+                snapshots = [
+                    self._jobs[job_id].snapshot() for job_id in job_ids if job_id in self._jobs
+                ]
                 status = self._status_locked()
             try:
                 if self._on_job_update is not None:

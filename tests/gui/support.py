@@ -5,7 +5,10 @@ from collections.abc import Callable
 from typing import Any
 
 import httpx
-from PySide6.QtCore import QPoint, QRect
+from PySide6.QtCore import QEvent, QIODevice, QObject, QPoint, QPointF, QRect, Qt, Signal
+from PySide6.QtGui import QMouseEvent
+from PySide6.QtMultimedia import QAudio, QAudioFormat
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QAbstractScrollArea,
     QApplication,
@@ -77,6 +80,66 @@ class FakeLookup:
             found = [item for item in self.recordings if item["title"].lower() in query]
             return httpx.Response(200, json={"recordings": found})
         return httpx.Response(200, content=self.cover)
+
+
+def drag(widget: QWidget, start: QPoint, end: QPoint) -> None:
+    """Press at ``start``, move to ``end`` in small steps and release."""
+    QTest.mousePress(widget, Qt.MouseButton.LeftButton, pos=start)
+    steps = 12
+    for step in range(1, steps + 1):
+        point = QPointF(start) + (QPointF(end) - QPointF(start)) * step / steps
+        move = QMouseEvent(
+            QEvent.Type.MouseMove,
+            point,
+            widget.mapToGlobal(point),
+            Qt.MouseButton.NoButton,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        QApplication.sendEvent(widget, move)
+    QTest.mouseRelease(widget, Qt.MouseButton.LeftButton, pos=end)
+    QApplication.processEvents()
+
+
+class FakeSink(QObject):
+    """Stands in for QAudioSink: nothing is heard, and time only passes in advance()."""
+
+    stateChanged = Signal(object)  # noqa: N815
+
+    def __init__(self, audio_format: QAudioFormat) -> None:
+        super().__init__()
+        self.format = audio_format
+        self.device: QIODevice | None = None
+        self.played = bytearray()
+        self._state = QAudio.State.StoppedState
+
+    def start(self, device: QIODevice) -> None:
+        self.device = device
+        self._set_state(QAudio.State.ActiveState)
+
+    def stop(self) -> None:
+        self._set_state(QAudio.State.StoppedState)
+
+    def state(self) -> QAudio.State:
+        return self._state
+
+    def processedUSecs(self) -> int:  # noqa: N802
+        frames = len(self.played) // self.format.bytesPerFrame()
+        return round(frames / self.format.sampleRate() * 1_000_000)
+
+    def advance(self, seconds: float) -> None:
+        """Play ``seconds`` of what the device delivers; less if it runs out."""
+        assert self.device is not None and self._state == QAudio.State.ActiveState
+        wanted = round(seconds * self.format.sampleRate()) * self.format.bytesPerFrame()
+        data = self.device.read(wanted).data()
+        self.played += data
+        if len(data) < wanted:
+            self._set_state(QAudio.State.IdleState)
+
+    def _set_state(self, state: QAudio.State) -> None:
+        if state != self._state:
+            self._state = state
+            self.stateChanged.emit(state)
 
 
 def _describe(widget: QWidget) -> str:

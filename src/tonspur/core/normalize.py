@@ -113,6 +113,14 @@ def _german_number(value: float) -> str:
     return f"{value:.1f}".replace(".", ",").replace("-", "−")
 
 
+def silence_notice(name: str) -> str:
+    """Hint for a signal that is too quiet to be normalised."""
+    return (
+        f"{name} ist nach der Bearbeitung zu leise zum Normalisieren, "
+        "die Lautstärke bleibt unverändert."
+    )
+
+
 def limit_notice(name: str, plan: GainPlan) -> str:
     """Hint for a peak-limited gain."""
     verb = "angehoben" if plan.gain_db > 0 else "eingestellt"
