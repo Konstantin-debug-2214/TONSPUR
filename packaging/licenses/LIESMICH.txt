@@ -1,0 +1,39 @@
+Tonspur – Lizenzen der mitgelieferten Software
+==============================================
+
+Tonspur selbst ist ein Privatprojekt ohne eigenen Lizenztext. Das Paket enthält
+Software und Schriften Dritter; ihre Lizenztexte liegen in diesem Ordner.
+
+FFmpeg (ffmpeg.exe, ffprobe.exe)
+    Lizenz: GNU General Public License, Version 3 (GPL-3.0.txt)
+    Mitgeliefert wird der unveränderte "essentials"-Build von gyan.dev.
+    Quelltext: https://ffmpeg.org/download.html
+    Build:     https://www.gyan.dev/ffmpeg/builds/
+
+Chromaprint (fpcalc.exe)
+    Lizenz: MIT, als Ganzes wegen der enthaltenen FFmpeg-Teile LGPL 2.1
+            (Chromaprint-LICENSE.md, LGPL-2.1.txt)
+    Quelltext: https://github.com/acoustid/chromaprint
+
+Qt 6 und PySide6 (Qt for Python)
+    Lizenz: GNU Lesser General Public License, Version 3 (LGPL-3.0.txt,
+            ergänzt die GPL-3.0.txt)
+    Die Qt-Bibliotheken liegen unverändert als einzelne DLL-Dateien im Ordner
+    _internal\PySide6 und lassen sich dort durch eigene Fassungen ersetzen.
+    Quelltext: https://download.qt.io/official_releases/QtForPython/
+
+IBM Plex Sans und IBM Plex Mono (Schriften)
+    Lizenz: SIL Open Font License 1.1 (IBM-Plex-OFL.txt)
+    Quelle: https://github.com/IBM/plex
+
+Mutagen
+    Lizenz: GNU General Public License, Version 2 oder neuer (GPL-2.0.txt)
+    Quelltext: https://github.com/quodlibet/mutagen
+
+HTTPX
+    Lizenz: BSD 3-Clause (httpx-LICENSE.md)
+    Quelltext: https://github.com/encode/httpx
+
+Python
+    Lizenz: Python Software Foundation License (Python-LICENSE.txt)
+    Quelltext: https://www.python.org/downloads/source/

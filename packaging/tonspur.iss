@@ -1,0 +1,145 @@
+; Installer of Tonspur (Inno Setup 6). Built by build.ps1:
+;
+;     ISCC /DAppVersion=1.0.0 packaging\tonspur.iss
+;
+; Packs dist\Tonspur (the PyInstaller build) into dist\Tonspur-<version>-Setup.exe.
+; Installs for the current user only, without administrator rights.
+
+#ifndef AppVersion
+  #error AppVersion is missing: ISCC /DAppVersion=1.0.0 packaging\tonspur.iss
+#endif
+
+#define AppName "Tonspur"
+#define GuiExe "tonspur-gui.exe"
+
+[Setup]
+; Identifies Tonspur for updates and the uninstaller; never change it.
+AppId={{3231F48A-7E1B-4B5B-B8FA-FCFC3142EF5B}
+AppName={#AppName}
+AppVersion={#AppVersion}
+AppVerName={#AppName} {#AppVersion}
+AppPublisher={#AppName}
+VersionInfoVersion={#AppVersion}
+VersionInfoDescription={#AppName} Setup
+; Per user: {autopf} is %LOCALAPPDATA%\Programs, no elevation is asked for.
+PrivilegesRequired=lowest
+DefaultDirName={autopf}\{#AppName}
+DisableProgramGroupPage=yes
+DisableWelcomePage=no
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+SetupIconFile=tonspur.ico
+UninstallDisplayIcon={app}\{#GuiExe}
+UninstallDisplayName={#AppName}
+WizardStyle=modern
+OutputDir=..\dist
+OutputBaseFilename=Tonspur-{#AppVersion}-Setup
+; ffmpeg.exe and ffprobe.exe are largely the same code: with a dictionary that spans
+; both, the second one costs next to nothing.
+#ifdef Fast
+; For trying out the installer itself: built in seconds, but three times the size.
+Compression=lzma2/fast
+#else
+Compression=lzma2/ultra64
+SolidCompression=yes
+LZMADictionarySize=262144
+LZMAUseSeparateProcess=yes
+#endif
+; The PATH option changes the environment of the user.
+ChangesEnvironment=yes
+
+[Languages]
+Name: "german"; MessagesFile: "compiler:Languages\German.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "Desktop-Verknüpfung erstellen"; Flags: unchecked
+Name: "addtopath"; Description: "Kommandozeile „tonspur“ zum PATH hinzufügen"; Flags: unchecked
+
+[Files]
+Source: "..\dist\Tonspur\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion
+
+[Icons]
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#GuiExe}"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#GuiExe}"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\{#GuiExe}"; Description: "{#AppName} starten"; Flags: nowait postinstall skipifsilent
+
+; Nothing here touches the settings of the user (QSettings, registry key
+; HKCU\Software\Tonspur): they survive updates and the uninstaller.
+
+[Code]
+const
+  EnvironmentKey = 'Environment';
+
+{ Path without the entries that name Dir. Everything else stays character for
+  character, so a PATH that never held Dir comes back unchanged. }
+function PathWithout(const Path, Dir: string): string;
+var
+  Rest, Part: string;
+  Split: Integer;
+  First, Last: Boolean;
+begin
+  Result := '';
+  Rest := Path;
+  First := True;
+  Last := False;
+  while not Last do
+  begin
+    Split := Pos(';', Rest);
+    if Split = 0 then
+    begin
+      Part := Rest;
+      Last := True;
+    end
+    else
+    begin
+      Part := Copy(Rest, 1, Split - 1);
+      Rest := Copy(Rest, Split + 1, Length(Rest));
+    end;
+    if (Part = '') or (CompareText(RemoveBackslashUnlessRoot(Part), Dir) <> 0) then
+    begin
+      if not First then
+        Result := Result + ';';
+      Result := Result + Part;
+      First := False;
+    end;
+  end;
+end;
+
+{ The PATH of the user (not of the machine), with or without the folder of Tonspur.
+  Every other entry stays as it is. }
+procedure SetOnPath(const Dir: string; Wanted: Boolean);
+var
+  Path, Changed: string;
+begin
+  if not RegQueryStringValue(HKEY_CURRENT_USER, EnvironmentKey, 'Path', Path) then
+    Path := '';
+  Changed := PathWithout(Path, Dir);
+  if Wanted then
+  begin
+    { A PATH that ends with ";" keeps doing so, so that taking the folder out
+      again gives back exactly what was there before. }
+    if (Changed <> '') and (Changed[Length(Changed)] = ';') then
+      Changed := Changed + Dir + ';'
+    else if Changed <> '' then
+      Changed := Changed + ';' + Dir
+    else
+      Changed := Dir;
+  end;
+  if Changed <> Path then
+    RegWriteExpandStringValue(HKEY_CURRENT_USER, EnvironmentKey, 'Path', Changed);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if (CurStep = ssPostInstall) and WizardIsTaskSelected('addtopath') then
+    SetOnPath(RemoveBackslashUnlessRoot(ExpandConstant('{app}')), True);
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+    SetOnPath(RemoveBackslashUnlessRoot(ExpandConstant('{app}')), False);
+end;
