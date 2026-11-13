@@ -8,14 +8,12 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
     QFontMetricsF,
-    QIcon,
     QKeyEvent,
     QMouseEvent,
     QPainter,
     QPainterPath,
     QPaintEvent,
     QPen,
-    QPixmap,
     QResizeEvent,
     QWheelEvent,
 )
@@ -169,25 +167,6 @@ def draw_icon(painter: QPainter, icon: Icon, center: QPointF, color: str, size: 
                     QPointF(half * 0.95, -side * half * 0.6),
                 )
     painter.restore()
-
-
-def app_icon() -> QIcon:
-    """The app icon: an accent-coloured tile with a white ring."""
-    icon = QIcon()
-    for size in (16, 24, 32, 48, 64, 128, 256):
-        pixmap = QPixmap(size, size)
-        pixmap.fill(Qt.GlobalColor.transparent)
-        painter = QPainter(pixmap)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(theme.ACCENT))
-        painter.drawRoundedRect(QRectF(0, 0, size, size), size * 0.22, size * 0.22)
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.setPen(_pen(theme.SURFACE, size * 0.11))
-        painter.drawEllipse(QPointF(size / 2, size / 2), size * 0.2, size * 0.2)
-        painter.end()
-        icon.addPixmap(pixmap)
-    return icon
 
 
 # --- Labels and lines --------------------------------------------------------

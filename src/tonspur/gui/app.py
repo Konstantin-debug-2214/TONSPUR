@@ -6,8 +6,8 @@ import sys
 from PySide6.QtWidgets import QApplication
 
 from tonspur.gui import settings, theme
+from tonspur.gui.icon import app_icon
 from tonspur.gui.theme import Text
-from tonspur.gui.widgets import app_icon
 from tonspur.gui.window import MainWindow
 
 
