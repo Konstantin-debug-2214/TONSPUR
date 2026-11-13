@@ -1,6 +1,6 @@
 [project]
 name = "tonspur"
-version = "0.1.0"
+version = "1.0.0"
 description = "Audio aus Videos extrahieren und zwischen Audioformaten konvertieren"
 readme = "README.md"
 # Obergrenze anheben, sobald PySide6 und PyInstaller neuere Python-Versionen unterstützen
@@ -23,6 +23,7 @@ dev = [
     "ruff>=0.6",
     "mypy>=1.11",
     "pytest-xdist>=3.8.0",
+    "pyinstaller>=6.22.3",
 ]
 
 [build-system]

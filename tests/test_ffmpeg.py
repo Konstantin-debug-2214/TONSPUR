@@ -45,6 +45,28 @@ def test_find_binary_looks_next_to_frozen_executable(
     assert find_binary("ffmpeg") == bundle / f"ffmpeg{EXE}"
 
 
+def test_find_binary_of_a_bundle_comes_from_its_bin_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # As PyInstaller lays it out: Tonspur/tonspur.exe and Tonspur/_internal/bin/.
+    internal = tmp_path / "Tonspur" / "_internal"
+    (internal / "bin").mkdir(parents=True)
+    (internal / "bin" / f"ffmpeg{EXE}").touch()
+    vendor = tmp_path / "vendor"
+    vendor.mkdir()
+    for name in ("ffmpeg", "ffprobe"):
+        (vendor / f"{name}{EXE}").touch()
+    monkeypatch.setattr(ffmpeg, "VENDOR_DIR", vendor)
+    monkeypatch.setattr(ffmpeg.shutil, "which", lambda name: None)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(internal), raising=False)
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "Tonspur" / "tonspur.exe"))
+
+    assert find_binary("ffmpeg") == internal / "bin" / f"ffmpeg{EXE}"
+    with pytest.raises(FfmpegNotFoundError):
+        find_binary("ffprobe")  # vendor/ belongs to the source tree, not to a bundle
+
+
 def test_find_binary_raises_when_missing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ffmpeg, "VENDOR_DIR", tmp_path)
     monkeypatch.setattr(ffmpeg.shutil, "which", lambda name: None)
@@ -91,6 +113,20 @@ def test_progress_parser_falls_back_to_out_time_and_caps_fraction() -> None:
 
     assert reports[0].processed == pytest.approx(90.5)
     assert reports[0].fraction == 1.0
+
+
+def test_progress_parser_never_runs_backwards() -> None:
+    parser = ProgressParser(duration=4.0)
+    reports = feed_all(
+        parser,
+        "out_time_us=2000000\nprogress=continue\n"
+        "out_time_us=N/A\nout_time=N/A\nprogress=continue\n"
+        "out_time_us=1000000\nprogress=continue\n"
+        "out_time_us=3000000\nprogress=continue\n",
+    )
+
+    assert [report.processed for report in reports] == [2.0, 2.0, 2.0, 3.0]
+    assert [report.fraction for report in reports] == [0.5, 0.5, 0.5, 0.75]
 
 
 def test_progress_parser_ignores_noise() -> None:

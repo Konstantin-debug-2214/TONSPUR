@@ -1,7 +1,8 @@
 """Locate and run the external ffmpeg binaries.
 
-Binaries are searched in this order: ``vendor/`` in the project root, next to the
-executable of a frozen bundle, then ``PATH``.
+Binaries are searched in ``vendor/`` in the project root, then in ``PATH``. A frozen
+bundle (PyInstaller) brings its own: there they are searched in ``bin/`` of the bundle
+and next to the executable, then in ``PATH``; ``vendor/`` plays no part.
 """
 
 import logging
@@ -41,17 +42,19 @@ def _executable_name(name: str) -> str:
 
 
 def _search_dirs() -> list[Path]:
-    dirs = [VENDOR_DIR]
     if getattr(sys, "frozen", False):
-        dirs.append(Path(sys.executable).parent)
-    return dirs
+        executable_dir = Path(sys.executable).parent
+        # PyInstaller unpacks into sys._MEIPASS (onedir: the folder _internal).
+        bundle = Path(getattr(sys, "_MEIPASS", executable_dir))
+        return [bundle / "bin", executable_dir]
+    return [VENDOR_DIR]
 
 
 def find_binary(name: str) -> Path:
     """Return the path of an external binary such as ``"ffmpeg"`` or ``"ffprobe"``.
 
-    Raises FfmpegNotFoundError if it is neither in ``vendor/``, next to a frozen
-    executable, nor in ``PATH``.
+    Raises FfmpegNotFoundError if it is neither in ``vendor/`` (frozen: in the
+    bundle) nor in ``PATH``.
     """
     executable = _executable_name(name)
     for directory in _search_dirs():
@@ -116,12 +119,14 @@ class ProgressParser:
     """Turns the ``key=value`` lines of ``-progress`` into Progress reports.
 
     ffmpeg writes blocks of key-value lines, each block closed by
-    ``progress=continue`` or ``progress=end``.
+    ``progress=continue`` or ``progress=end``. The time never runs backwards: now and
+    then ffmpeg reports a block without a time ("N/A") in the middle of a run.
     """
 
     def __init__(self, duration: float | None = None) -> None:
         self._duration = duration if duration and duration > 0 else None
         self._values: dict[str, str] = {}
+        self._processed = 0.0
 
     def feed(self, line: str) -> Progress | None:
         """Feed one line; returns a report when a block is complete."""
@@ -133,7 +138,7 @@ class ProgressParser:
             return None
 
         done = value.strip() == "end"
-        processed = _parse_seconds(self._values)
+        processed = self._processed = max(_parse_seconds(self._values), self._processed)
         if done:
             fraction: float | None = 1.0
         elif self._duration is not None:
