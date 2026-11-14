@@ -15,6 +15,8 @@ nur für die Metadaten- und Cover-Suche (MusicBrainz, AcoustID, Cover Art Archiv
   (mit gesetztem Key) AcoustID
 - `uv run ruff check --fix . && uv run ruff format .` – Lint und Format
 - `uv run mypy` – Typprüfung
+- `powershell -ExecutionPolicy Bypass -File build.ps1` – Installer bauen (siehe „Build und
+  Installer“)
 
 Nach jeder Änderung ruff, mypy und pytest laufen lassen und alle Fehler beheben,
 bevor du die Aufgabe als erledigt meldest. Zwischendurch genügt
@@ -50,7 +52,7 @@ src/tonspur/
 
 | Modul | Aufgabe |
 |---|---|
-| `ffmpeg.py` | Binaries finden (`vendor/`, im Bundle neben der exe, sonst PATH), Prozesse starten, Fortschritt über `-progress pipe:1` lesen |
+| `ffmpeg.py` | Binaries finden (`vendor/`, im gebauten Paket stattdessen `_internal/bin`, sonst PATH), Prozesse starten, Fortschritt über `-progress pipe:1` lesen |
 | `probe.py` | ffprobe auswerten: Streams, Dauer, Tags, eingebettetes Cover |
 | `formats.py` | Zielformate und Qualitätsstufen als Daten (Codec, Container, Bitrate/Qualität) |
 | `convert.py` | Extraktion, Konvertierung, Trimmen, Tape-Effekt, Gesangsentfernung als Filterkette |
@@ -74,6 +76,7 @@ src/tonspur/
 | `settings.py` | zuletzt gewählte Export-Einstellungen (Format, Qualität, Normalisieren, Gesang entfernen, Tempo) über `QSettings` merken und beim Start wiederherstellen (erster Start: MP3/320) |
 | `queue_panel.py`, `file_panel.py`, `export_tab.py`, `metadata_tab.py` | die übrigen Bereiche des Fensters |
 | `shell.py` | Übergabe an die Windows-Shell: fertige Datei im Explorer zeigen (`explorer /select,`), Datei in den Papierkorb verschieben |
+| `icon.py` | das gezeichnete App-Icon für Fenster und Taskleiste; schreibt es auch als `.ico` und PNG |
 | `window.py`, `app.py` | Hauptfenster (Titelleistenfarbe, Info-Feld, Zielordner) und Einstieg |
 
 - Die Einstellungen des Reiters „Export“ (Format, Qualität, Normalisieren, Gesang
@@ -215,9 +218,42 @@ src/tonspur/
 
 ## Externe Binaries
 
-`ffmpeg.exe`, `ffprobe.exe` und später `fpcalc.exe` liegen lokal in `vendor/` und sind
-gitignored. Packaging (PyInstaller + Inno Setup) kommt später; bis dahin nichts dafür
-vorbauen.
+`ffmpeg.exe`, `ffprobe.exe` und `fpcalc.exe` liegen lokal in `vendor/` und sind
+gitignored. Im gebauten Paket liegen sie in `_internal/bin`; dort sucht `find_binary`
+sie zuerst und beachtet `vendor/` nicht mehr.
+
+## Build und Installer
+
+`powershell -ExecutionPolicy Bypass -File build.ps1` baut `dist/Tonspur-<Version>-Setup.exe`
+und bricht beim ersten Fehler ab: `uv sync`, ruff, mypy, pytest, PyInstaller, Smoke-Test,
+Inno Setup. Alles dafür liegt in `packaging/`; `build/` und `dist/` sind gitignored.
+
+- **Version:** steht nur in `pyproject.toml`. Die Spec liest sie für die Versionsinfo
+  beider exe, `build.ps1` reicht sie als `/DAppVersion` an Inno Setup weiter.
+- **PyInstaller** (`packaging/tonspur.spec`, dev-Abhängigkeit): onedir-Build
+  `dist/Tonspur` mit `tonspur-gui.exe` (ohne Konsole, Einstieg `entry_gui.py`) und
+  `tonspur.exe` (CLI, `entry_cli.py`), die sich `_internal/` teilen. Als Daten kommen
+  mit: die drei Binaries aus `vendor/` nach `_internal/bin`, die Schriften nach
+  `tonspur/gui/fonts` und die Paket-Metadaten (`importlib.metadata.version`). Die
+  Qt-Plugins sammelt PyInstaller selbst ein. Neue Datendateien, die der Code zur Laufzeit
+  lädt, müssen in der Spec unter `datas` stehen.
+- **Icon:** gezeichnet in `gui/icon.py`. `packaging/tonspur.ico` (16 bis 256 px, für exe
+  und Installer) und `docs/icon.png` sind daraus erzeugt
+  (`uv run python -m tonspur.gui.icon packaging/tonspur.ico docs/icon.png`); ein Test
+  prüft, dass sie zum gezeichneten Icon passen.
+- **Smoke-Test** (`packaging/smoke_test.py`, nur Standardbibliothek): prüft im gebauten
+  Ordner Dateien und Versionsinfo, konvertiert mit `tonspur.exe` bei leerem PATH und
+  sieht dabei nach, dass die ffmpeg-Prozesse aus dem Bundle stammen und kein
+  Konsolenfenster aufgeht, und startet und schließt `tonspur-gui.exe`.
+- **Installer** (`packaging/tonspur.iss`, Inno Setup 6): pro Benutzer ohne Admin-Rechte
+  nach `%LOCALAPPDATA%\Programs\Tonspur`, Startmenü-Eintrag, als Optionen
+  (standardmäßig aus) Desktop-Verknüpfung und PATH-Eintrag für `tonspur`. Der
+  Uninstaller nimmt den PATH-Eintrag wieder heraus; die Benutzereinstellungen
+  (`QSettings`, `HKCU\Software\Tonspur`) bleiben. Die `AppId` nie ändern.
+  `/DFast` baut zum Ausprobieren in Sekunden, aber fast doppelt so groß.
+- **Lizenzen:** `packaging/licenses/` landet als `licenses/` im Installationsordner.
+  Kommt eine mitgelieferte Bibliothek dazu, ihren Lizenztext und einen Eintrag in
+  `LIESMICH.txt` ergänzen.
 
 ## Offene Entscheidungen
 
