@@ -1,8 +1,16 @@
-Tonspur – Lizenzen der mitgelieferten Software
-==============================================
+Tonspur – Lizenzen
+==================
 
-Tonspur selbst ist ein Privatprojekt ohne eigenen Lizenztext. Das Paket enthält
-Software und Schriften Dritter; ihre Lizenztexte liegen in diesem Ordner.
+Tonspur
+    Lizenz: GNU General Public License, Version 3 oder neuer (GPL-3.0-or-later),
+            Text in Tonspur-LICENSE.txt (gleichlautend mit GPL-3.0.txt)
+    Tonspur ist freie Software: Sie darf unter den Bedingungen dieser Lizenz
+    weitergegeben und verändert werden. Sie wird ohne jede Gewährleistung
+    bereitgestellt.
+    Quelltext: https://github.com/Konstantin-debug-2214/TONSPUR
+
+Das Paket enthält außerdem Software und Schriften Dritter; ihre Lizenztexte liegen
+ebenfalls in diesem Ordner.
 
 FFmpeg (ffmpeg.exe, ffprobe.exe)
     Lizenz: GNU General Public License, Version 3 (GPL-3.0.txt)

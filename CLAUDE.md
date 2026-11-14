@@ -192,6 +192,10 @@ src/tonspur/
 - Farben, Schriften und Abstände stehen zentral in `gui/theme.py`; keine Inline-Styles
   in einzelnen Widgets.
 - Keine neuen Abhängigkeiten ohne Rückfrage.
+- **Lizenz:** Tonspur steht unter GPL-3.0-or-later (`LICENSE`, `license` in
+  `pyproject.toml`), wegen Mutagen und des mitgelieferten GPL-ffmpeg. Neue Abhängigkeiten
+  und mitgelieferte Programme müssen GPL-kompatibel sein; vor dem Aufnehmen die Lizenz
+  prüfen.
 
 ## Tests
 
@@ -251,9 +255,9 @@ Inno Setup. Alles dafür liegt in `packaging/`; `build/` und `dist/` sind gitign
   Uninstaller nimmt den PATH-Eintrag wieder heraus; die Benutzereinstellungen
   (`QSettings`, `HKCU\Software\Tonspur`) bleiben. Die `AppId` nie ändern.
   `/DFast` baut zum Ausprobieren in Sekunden, aber fast doppelt so groß.
-- **Lizenzen:** `packaging/licenses/` landet als `licenses/` im Installationsordner.
-  Kommt eine mitgelieferte Bibliothek dazu, ihren Lizenztext und einen Eintrag in
-  `LIESMICH.txt` ergänzen.
+- **Lizenzen:** `packaging/licenses/` landet als `licenses/` im Installationsordner,
+  dazu `LICENSE` als `Tonspur-LICENSE.txt`. Kommt eine mitgelieferte Bibliothek dazu,
+  ihren Lizenztext und einen Eintrag in `LIESMICH.txt` ergänzen.
 
 ## Offene Entscheidungen
 

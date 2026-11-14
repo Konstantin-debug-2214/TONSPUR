@@ -96,8 +96,9 @@ Die Versionsnummer steht nur in `pyproject.toml`. Das Icon wird gezeichnet
 
 ## Lizenzen
 
-Tonspur ist ein Privatprojekt ohne eigenen Lizenztext. Der Installer enthält Software und
-Schriften Dritter: FFmpeg (GPL 3), Chromaprint (LGPL 2.1), Qt und PySide6 (LGPL 3),
+Tonspur steht unter der GNU General Public License, Version 3 oder neuer
+(GPL-3.0-or-later); der Text liegt in [LICENSE](LICENSE). Der Installer enthält außerdem
+Software und Schriften Dritter: FFmpeg (GPL 3), Chromaprint (LGPL 2.1), Qt und PySide6 (LGPL 3),
 IBM Plex (OFL 1.1), Mutagen (GPL 2 oder neuer), HTTPX (BSD) und Python (PSF). Die
 Lizenztexte liegen in `packaging/licenses/` und nach der Installation im Ordner
 `licenses` des Installationsordners.

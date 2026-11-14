@@ -58,6 +58,8 @@ Name: "addtopath"; Description: "Kommandozeile „tonspur“ zum PATH hinzufüge
 [Files]
 Source: "..\dist\Tonspur\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion
+; The licence of Tonspur itself (GPL-3.0-or-later), the LICENSE file of the repository.
+Source: "..\LICENSE"; DestDir: "{app}\licenses"; DestName: "Tonspur-LICENSE.txt"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#GuiExe}"
