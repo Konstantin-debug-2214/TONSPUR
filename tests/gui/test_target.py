@@ -173,7 +173,7 @@ def test_converted_files_go_to_the_target_folder(
     first, second = window.add_files(
         [make_audio("Eins.wav", duration=1.0), make_audio("Zwei.wav", duration=1.0)]
     )
-    wait_until(lambda: window.session.pending_count() == 2)
+    wait_until(lambda: window.main_button.text() == "2 Dateien konvertieren")
 
     window.set_target_folder(folder)
     window.export_tab.format_buttons[AudioFormat.FLAC].click()
@@ -189,7 +189,7 @@ def test_converted_files_go_to_the_target_folder(
     # Back next to the original: only files converted from now on.
     window.reset_target_action.trigger()
     (third,) = window.add_files([make_audio("Drei.wav", duration=1.0)])
-    wait_until(lambda: window.session.pending_count() == 1)
+    wait_until(lambda: window.main_button.text() == "1 Datei konvertieren")
     window.main_button.click()
     wait_until(lambda: window.queue_panel.heading.status.text() == "FERTIG")
 

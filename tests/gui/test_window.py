@@ -819,7 +819,8 @@ def test_main_button_cancels_a_running_conversion(
     click(window.export_tab.normalize_switch)  # two passes keep ffmpeg busy for a while
 
     window.add_files([source])
-    wait_until(lambda: window.session.pending_count() == 1)
+    # What the window shows counts: the button follows the queue a moment later.
+    wait_until(lambda: window.main_button.text() == "1 Datei konvertieren")
     click(window.main_button)
 
     assert window.main_button.text() == "Abbrechen"
