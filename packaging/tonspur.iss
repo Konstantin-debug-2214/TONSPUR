@@ -37,7 +37,7 @@ OutputBaseFilename=Tonspur-{#AppVersion}-Setup
 ; ffmpeg.exe and ffprobe.exe are largely the same code: with a dictionary that spans
 ; both, the second one costs next to nothing.
 #ifdef Fast
-; For trying out the installer itself: built in seconds, but three times the size.
+; For trying out the installer itself: built in seconds, but almost twice the size.
 Compression=lzma2/fast
 #else
 Compression=lzma2/ultra64
