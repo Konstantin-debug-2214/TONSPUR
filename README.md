@@ -1,104 +1,146 @@
-# Tonspur
+# TONSPUR TS · 1
 
-<img src="docs/icon.png" alt="Tonspur-Icon" width="96">
+Tonspur is a Windows 11 desktop app that extracts audio from videos and converts between
+MP3, M4A, OGG, WAV and FLAC, entirely on your own computer.
 
-Tonspur ist eine Desktop-App für Windows 11, die Audio aus Videos extrahiert und zwischen
-MP3, M4A, OGG, WAV und FLAC konvertiert. Alles läuft lokal auf dem eigenen Rechner; ins
-Netz geht nur die Suche nach Metadaten und Covern, und nur die dafür nötigen Angaben.
+![Tonspur with three files in the queue and the export settings of the selected one](docs/screenshots/export@1.5x.png)
 
-![Tonspur mit drei Dateien in der Warteschlange](docs/screenshots/export@1x.png)
+## Features
 
-## Was Tonspur kann
+- **Convert** audio and video files to MP3, M4A, OGG (128, 192 or 320 kbit/s), WAV or
+  FLAC, several at once. Existing files are never overwritten.
+- **Preview** with a waveform: you hear the file exactly as it will be exported.
+- **Trim** with two markers, and turn any part into a clip of its own; several clips per
+  file are possible.
+- **Normalize** loudness to −14 LUFS (EBU R128) without touching the dynamics.
+- **Tape-style tempo** from 0.50× to 2.00×; pitch changes along with it.
+- **Remove vocals** by centre-channel cancellation (stereo files only).
+- **Tags and cover art** are carried over from the source, can be edited, or looked up
+  online (MusicBrainz, Cover Art Archive, and AcoustID with your own API key).
+- **Per-file settings:** every row in the queue has its own format and options.
+- **Command line:** everything the interface can do also works with `tonspur`.
 
-- **Konvertieren:** Audio- und Videodateien nach MP3, M4A, OGG (128, 192 oder 320 kbit/s),
-  WAV oder FLAC, mehrere Dateien gleichzeitig. Vorhandene Dateien werden nie
-  überschrieben; die neue bekommt „ (1)“, „ (2)“ usw.
-- **Vorhören:** Wellenform mit Wiedergabe. Zu hören ist die Datei so, wie sie exportiert
-  wird, also mit Schnitt, Tempo, Normalisierung und Gesangsentfernung.
-- **Schneiden:** zwei Marken in der Wellenform legen Anfang und Ende fest. Aus einem Teil
-  lässt sich ein Ausschnitt als eigene Zeile anlegen, auch mehrere aus derselben Datei.
-- **Lautstärke normalisieren:** auf −14 LUFS nach EBU R128, ohne die Dynamik zu verändern.
-- **Tempo:** 0,50× bis 2,00× wie bei einem Tonband; die Tonhöhe ändert sich mit.
-- **Gesang entfernen:** Auslöschung des Mittenkanals, nur bei Stereodateien.
-- **Metadaten und Cover:** Interpret, Titel, Album, Jahr und Cover werden aus der Quelle
-  übernommen, lassen sich bearbeiten oder online suchen (MusicBrainz, Cover Art Archive,
-  mit eigenem Key auch AcoustID).
-- **Einstellungen je Datei:** jede Zeile der Warteschlange hat ihr eigenes Format und ihre
-  eigenen Einstellungen; „Auf alle anwenden“ überträgt sie auf alle.
-- **Kommandozeile:** alles, was die Oberfläche kann, geht auch mit `tonspur`.
+Only the metadata and cover search goes online; your audio never leaves your computer.
 
-## Installation
+## Download
 
-1. `Tonspur-1.0.0-Setup.exe` ausführen. Die Installation gilt nur für das eigene
-   Benutzerkonto und braucht keine Administratorrechte.
-2. Bei Bedarf im Installer ankreuzen: eine Desktop-Verknüpfung und „Kommandozeile
-   tonspur zum PATH hinzufügen“. Beides ist standardmäßig aus.
-3. Tonspur über das Startmenü starten.
+Get `Tonspur-1.0.0-Setup.exe` from the
+[Releases page](https://github.com/Konstantin-debug-2214/TONSPUR/releases). It installs
+for your user account only and needs no administrator rights. A desktop shortcut and a
+PATH entry for the command line are optional (both off by default). ffmpeg, ffprobe and
+fpcalc are included.
 
-ffmpeg, ffprobe und fpcalc sind im Paket enthalten und müssen nicht eigens installiert
-werden. Deinstalliert wird über „Apps“ in den Windows-Einstellungen; die eigenen
-Einstellungen (zuletzt benutztes Format, Zielordner) bleiben dabei erhalten.
+The installer is not code-signed, so Windows SmartScreen may warn you on first launch.
+Choose **More info → Run anyway** to continue. The SHA-256 checksum is listed in the
+[release notes](docs/release-notes-1.0.0.md).
 
-### Kommandozeile
+## How TONSPUR Was Built
 
-Mit dem PATH-Eintrag steht `tonspur` in jeder neu geöffneten Konsole bereit, sonst liegt
-`tonspur.exe` im Installationsordner (`%LOCALAPPDATA%\Programs\Tonspur`).
+TONSPUR is a solo project that I planned, designed, and led. Claude Code, Anthropic's AI coding agent, wrote the code. I defined the vision and requirements, made the technical and product decisions throughout development, and divided the work into eight phases, each with clear acceptance criteria. I reviewed every result and tested the app hands-on.
 
-```powershell
-tonspur convert "Konzert.mp4" --format mp3 --quality 192
-tonspur convert "Musik" --format flac --normalize --out "D:\Fertig"
-tonspur convert "Lied.wav" --format mp3 --start 0:41 --end 3:28 --clip
-tonspur --help
+### What I Learned
+
+- **Hands-on testing catches what automated tests miss.** Three rounds of hands-on testing led to features such as clips, per-file export settings, and a clearer tempo dial.
+- **Logic first, interface second.** I had all the audio logic and a complete CLI built and tested before the GUI, which kept the interface lightweight.
+- **Specs keep AI on track.** The most important files were `CLAUDE.md`, which documents the architecture, rules, and conventions, and `docs/design.md`, which defines the UI specifications.
+
+From an empty repository to an installable version 1.0.0 took about four days. The full project report (in German) is in [`docs/projektbericht.md`](docs/projektbericht.md).
+
+## Architecture
+
+All logic lives in `core`: plain Python that drives ffmpeg, with no Qt at all. The command
+line and the PySide6 interface are two thin layers on top of it, so everything the GUI
+can do is scriptable too. A lint rule keeps Qt out of `core` and the CLI. Long operations
+run in worker threads, report progress through callbacks and can be cancelled at any time.
+
+```mermaid
+flowchart LR
+    GUI["gui/<br>PySide6 interface"] --> Core
+    CLI["cli.py<br>command line"] --> Core
+    Core["core/<br>conversion, trimming, normalization,<br>tags, job queue, online lookup"]
+    Core --> Tools["ffmpeg · ffprobe · fpcalc"]
+    Core --> Web["MusicBrainz · AcoustID ·<br>Cover Art Archive"]
 ```
 
-Für die Suche über AcoustID muss ein eigener API-Key in der Umgebungsvariable
-`TONSPUR_ACOUSTID_KEY` stehen. Ohne Key läuft nur die Textsuche.
+The rules behind this are in [`CLAUDE.md`](CLAUDE.md), the visual design in
+[`docs/design.md`](docs/design.md).
 
-## Entwicklung
+## Development
 
-Voraussetzungen: Windows 11, [uv](https://docs.astral.sh/uv/) und die drei Programme
-`ffmpeg.exe`, `ffprobe.exe` und `fpcalc.exe` im Ordner `vendor/` (nicht im Repository).
+You need Windows 11, [uv](https://docs.astral.sh/uv/) and `ffmpeg.exe`, `ffprobe.exe`
+and `fpcalc.exe` in the folder `vendor/` (not part of the repository).
 
 ```powershell
-uv sync                                   # Umgebung und Abhängigkeiten
-uv run tonspur-gui                        # Oberfläche starten
-uv run tonspur --help                     # Kommandozeile
-uv run pytest                             # alle Tests (ohne Online-Tests)
-uv run pytest -m "not slow"               # schneller Lauf
+uv sync                          # environment and dependencies
+uv run tonspur-gui               # start the interface
+uv run tonspur --help            # command line
 uv run ruff check --fix . ; uv run ruff format .
 uv run mypy
 ```
 
-Der Code liegt in `src/tonspur/`: `core/` enthält die gesamte Logik ohne Qt, `gui/` die
-PySide6-Oberfläche, `cli.py` die Kommandozeile. Die Gestaltung ist in `docs/design.md`
-beschrieben, die Regeln für die Arbeit am Projekt stehen in `CLAUDE.md`.
+Tests generate their audio with ffmpeg; network calls are mocked and no test plays sound.
 
-## Build
+```powershell
+uv run pytest                    # all tests, in parallel (without online tests)
+uv run pytest -m "not slow"      # quick run
+uv run pytest -m online -n 0     # real requests to MusicBrainz and friends
+```
+
+To build the installer you also need [Inno Setup 6](https://jrsoftware.org/isinfo.php):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-`build.ps1` braucht zusätzlich [Inno Setup 6](https://jrsoftware.org/isinfo.php) und
-bricht beim ersten Fehler ab. Die Schritte:
+`build.ps1` runs ruff, mypy and pytest, builds the app with PyInstaller, smoke-tests the
+built programs and packs `dist\Tonspur-<version>-Setup.exe`. It stops at the first
+failure. The version number lives only in `pyproject.toml`.
 
-1. `uv sync`, dann ruff, mypy und pytest.
-2. PyInstaller baut nach `packaging/tonspur.spec` den Ordner `dist\Tonspur` mit
-   `tonspur-gui.exe` (ohne Konsole) und `tonspur.exe` (Kommandozeile).
-3. `packaging/smoke_test.py` prüft die gebauten Programme. Dabei erscheint kurz das
-   Fenster von Tonspur.
-4. Inno Setup packt daraus nach `packaging/tonspur.iss` den Installer
-   `dist\Tonspur-<Version>-Setup.exe`.
+## Command line
 
-Die Versionsnummer steht nur in `pyproject.toml`. Das Icon wird gezeichnet
-(`src/tonspur/gui/icon.py`); nach einer Änderung schreibt
-`uv run python -m tonspur.gui.icon packaging/tonspur.ico docs/icon.png` die Dateien neu.
+The command line speaks German, like the interface. Converted files go next to the
+source unless you name a folder, and their paths are printed one per line.
 
-## Lizenzen
+```powershell
+# Extract the audio of a video as MP3 with 192 kbit/s
+tonspur convert "Konzert.mp4" --format mp3 --quality 192
 
-Tonspur steht unter der GNU General Public License, Version 3 oder neuer
-(GPL-3.0-or-later); der Text liegt in [LICENSE](LICENSE). Der Installer enthält außerdem
-Software und Schriften Dritter: FFmpeg (GPL 3), Chromaprint (LGPL 2.1), Qt und PySide6 (LGPL 3),
-IBM Plex (OFL 1.1), Mutagen (GPL 2 oder neuer), HTTPX (BSD) und Python (PSF). Die
-Lizenztexte liegen in `packaging/licenses/` und nach der Installation im Ordner
-`licenses` des Installationsordners.
+# Convert every media file in a folder to FLAC, normalized, into another folder
+tonspur convert "D:\Musik\Neu" --format flac --normalize --out "D:\Musik\FLAC"
+
+# Cut a clip from 0:41 to 3:28; it is named "Lied – Ausschnitt 00.41–03.28.mp3"
+tonspur convert "Lied.wav" --format mp3 --start 0:41 --end 3:28 --clip
+
+# Slower and lower like a tape, without vocals
+tonspur convert "Lied.mp3" --format wav --tempo 0.8 --remove-vocals
+
+# Set tags yourself, or take them from the best online match
+tonspur convert "Aufnahme.wav" --format m4a --artist "Stadtlicht" --title "Nachtfahrt"
+tonspur convert "Lied.mp3" --format ogg --lookup
+
+# Show the online matches for a file
+tonspur lookup "Lied.mp3"
+```
+
+`tonspur convert --help` lists all options.
+
+## License
+
+Tonspur is free software under the GNU General Public License, version 3 or later
+(GPL-3.0-or-later); see [`LICENSE`](LICENSE). The GPL follows from two parts of the
+app: it uses [Mutagen](https://github.com/quodlibet/mutagen) (GPL-2.0-or-later) for
+tags, and it ships an ffmpeg build that is itself under the GPL.
+
+The installer puts the licenses of Tonspur and of all bundled software (FFmpeg,
+Chromaprint, Qt/PySide6, IBM Plex, Mutagen, HTTPX, Python) into the `licenses` folder of
+the installation; the same files are in [`packaging/licenses/`](packaging/licenses/).
+
+## Deutsch
+
+Tonspur ist eine Desktop-App für Windows 11, die Audio aus Videos extrahiert und zwischen
+MP3, M4A, OGG, WAV und FLAC konvertiert, mit Vorschau, Schnitt, Normalisierung,
+Tempo-Effekt, Gesangsentfernung sowie Tags und Cover. Alles läuft lokal; ins Netz geht
+nur die Suche nach Metadaten und Covern. Den Installer gibt es auf der
+[Releases-Seite](https://github.com/Konstantin-debug-2214/TONSPUR/releases), er braucht
+keine Administratorrechte. Oberfläche und Kommandozeile sind auf Deutsch, der
+Projektbericht steht in [`docs/projektbericht.md`](docs/projektbericht.md).

@@ -13,3 +13,6 @@ dist/
 
 # External binaries (ffmpeg, ffprobe, fpcalc), stored locally only
 vendor/
+
+# Requirements exported by uv (uv export), local only
+req.txt
