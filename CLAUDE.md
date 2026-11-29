@@ -101,6 +101,10 @@ src/tonspur/
   `accent` statt ✓; Tooltip und Zeilenmenü nennen die Hinweise im Wortlaut, der
   Gesamtstatus bleibt FERTIG. Job-Ids werden nicht
   wiederverwendet; späte Meldungen zu entfernten Zeilen verwirft die Session.
+- Schalter „Online-Suche“ im Reiter „Metadaten & Cover“ (`Session.set_online_search`,
+  gemerkt per `QSettings`, Standard an). Aus öffnet die GUI keine Netzwerkverbindung:
+  `Session._start_search` ist der einzige Weg ins Netz und prüft den Schalter, der Status
+  ist dann `LookupState.OFF`. Die GUI-Konvertierung sucht nie online.
 - „Gesang entfernen“ wirkt nur auf Stereodateien; bei anderen zeigt der Reiter „Export“
   zusätzlich eine Hinweis-Pille (siehe Fachliche Regeln, Gesangsentfernung).
 - Die Vorschau wird erst beim Abspielen gerendert und bleibt gültig, solange Datei, Schnitt,
@@ -167,6 +171,13 @@ src/tonspur/
   manuelle Werte und ein eigenes Cover haben Vorrang. Cover kommen vom Cover Art Archive
   (Front, 500 px). Alle Anfragen laufen über den gemeinsamen `default_service()`, damit
   das Limit auch bei parallelen Jobs gilt.
+- **Datenschutz:** Audio wird nur lokal verarbeitet, nie hochgeladen. Netzwerk nur in
+  `core/lookup.py` (httpx) und nur zu MusicBrainz, AcoustID und Cover Art Archive; keine
+  Telemetrie, keine Update-Prüfung, keine Konten. Gesendet werden nur Interpret/Titel bzw.
+  der Dateiname ohne Ordner, mit AcoustID-Key Fingerabdruck und Dauer. Die CLI geht nur
+  mit `--lookup` bzw. `tonspur lookup` ins Netz. `tests/test_privacy.py` und
+  `tests/gui/test_online_switch.py` sichern das mit einer Netzwerksperre
+  (`tests/network_guard.py`) ab; jede neue Verbindung braucht eine Rückfrage.
 - **AcoustID:** braucht einen API-Key und `fpcalc`, das wie ffmpeg mitgeliefert wird. Der
   Key kommt aus der Umgebungsvariable `TONSPUR_ACOUSTID_KEY` (später zusätzlich aus der
   Benutzerkonfiguration), nie ins Repo, nie in Logs, Ausgaben oder URLs (er steht nur im

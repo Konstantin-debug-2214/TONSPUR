@@ -731,7 +731,7 @@ def test_file_without_usable_audio_shows_no_waveform(
 def test_trim_belongs_to_the_file_and_reaches_its_export(
     window: MainWindow, make_audio: Callable[..., Path]
 ) -> None:
-    window.session.auto_lookup = False
+    window.session.set_online_search(False)
     first, second = window.add_files(
         [make_audio("Eins.wav", duration=4.0), make_audio("Zwei.wav", duration=4.0)]
     )
@@ -830,7 +830,7 @@ def test_play_button_and_space_start_and_stop_the_preview(
 def test_space_in_a_text_field_is_a_space(
     window: MainWindow, make_audio: Callable[..., Path]
 ) -> None:
-    window.session.auto_lookup = False
+    window.session.set_online_search(False)
     window.add_files([make_audio("Lied.wav", duration=1.0)])
     wait_until(lambda: window.metadata_tab.fields["title"].isEnabled())
     window.tab_bar.setCurrentIndex(1)
@@ -947,7 +947,7 @@ def test_click_into_the_waveform_sets_the_position(
 def test_selecting_another_file_stops_and_forgets_the_position(
     window: MainWindow, sinks: list[FakeSink], make_audio: Callable[..., Path]
 ) -> None:
-    window.session.auto_lookup = False
+    window.session.set_online_search(False)
     first, second = window.add_files(
         [make_audio("Eins.wav", duration=2.0), make_audio("Zwei.wav", duration=3.0)]
     )
@@ -1106,7 +1106,7 @@ def test_restart_jumps_to_the_start_marker_and_plays(
 def test_pos1_in_a_text_field_moves_the_cursor(
     window: MainWindow, make_audio: Callable[..., Path]
 ) -> None:
-    window.session.auto_lookup = False
+    window.session.set_online_search(False)
     window.add_files([make_audio("Lied.wav", duration=1.0)])
     wait_until(lambda: window.metadata_tab.fields["title"].isEnabled())
     window.tab_bar.setCurrentIndex(1)
@@ -1210,7 +1210,7 @@ def test_times_at_the_line_with_the_markers_at_the_edges(
 def test_vocal_removal_reaches_preview_and_export(
     window: MainWindow, sinks: list[FakeSink], make_audio: Callable[..., Path]
 ) -> None:
-    window.session.auto_lookup = False
+    window.session.set_online_search(False)
     (job_id,) = window.add_files([make_audio("Stereo.wav", lavfi=CENTRE_AND_LEFT)])
     wait_until(lambda: waveform_shown(window))
     window.toggle_playback()
@@ -1245,7 +1245,7 @@ def test_vocal_removal_reaches_preview_and_export(
 def test_mono_file_gets_a_hint_and_is_converted_as_it_is(
     window: MainWindow, sinks: list[FakeSink], make_audio: Callable[..., Path]
 ) -> None:
-    window.session.auto_lookup = False
+    window.session.set_online_search(False)
     mono, stereo = window.add_files(
         [make_audio("Mono.wav", duration=1.0, channels=1), make_audio("Stereo.wav", duration=1.0)]
     )

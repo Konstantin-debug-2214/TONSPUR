@@ -19,8 +19,24 @@ MP3, M4A, OGG, WAV and FLAC, entirely on your own computer.
   online (MusicBrainz, Cover Art Archive, and AcoustID with your own API key).
 - **Per-file settings:** every row in the queue has its own format and options.
 - **Command line:** everything the interface can do also works with `tonspur`.
+- **Private by design:** all processing happens on your computer, and one switch turns
+  the online search off.
 
-Only the metadata and cover search goes online; your audio never leaves your computer.
+## Privacy
+
+- All audio processing runs locally. Your files are never uploaded.
+- Tonspur works fully offline. Converting, trimming, previewing and editing tags never
+  need a connection.
+- The online search for tags and cover art is optional. It sends only artist and title,
+  or the file name without its folder when there is no title tag, to MusicBrainz, and
+  asks the Cover Art Archive for the cover of the match. With your own AcoustID key it
+  also sends an acoustic fingerprint and the duration to AcoustID. It never sends the
+  audio file. As with any web request, these services see your IP address.
+- With the **Online-Suche** switch off (tab „Metadaten & Cover“), Tonspur never connects
+  to the internet. The setting is remembered. The command line only goes online when you
+  ask for it with `--lookup` or `tonspur lookup`.
+- No accounts, no telemetry, no update checks. MusicBrainz, AcoustID and the Cover Art
+  Archive are the only services Tonspur talks to; automated tests make sure of it.
 
 ## Download
 
@@ -139,8 +155,12 @@ the installation; the same files are in [`packaging/licenses/`](packaging/licens
 
 Tonspur ist eine Desktop-App für Windows 11, die Audio aus Videos extrahiert und zwischen
 MP3, M4A, OGG, WAV und FLAC konvertiert, mit Vorschau, Schnitt, Normalisierung,
-Tempo-Effekt, Gesangsentfernung sowie Tags und Cover. Alles läuft lokal; ins Netz geht
-nur die Suche nach Metadaten und Covern. Den Installer gibt es auf der
+Tempo-Effekt, Gesangsentfernung sowie Tags und Cover. Alle Verarbeitung läuft lokal,
+Dateien werden nie hochgeladen, und Tonspur funktioniert vollständig offline. Die
+optionale Online-Suche sendet nur Interpret und Titel bzw. den Dateinamen (mit
+AcoustID-Key zusätzlich einen akustischen Fingerabdruck), nie die Audiodatei; mit dem
+Schalter „Online-Suche“ aus verbindet sich Tonspur nie mit dem Internet. Keine Konten,
+keine Telemetrie. Den Installer gibt es auf der
 [Releases-Seite](https://github.com/Konstantin-debug-2214/TONSPUR/releases), er braucht
 keine Administratorrechte. Oberfläche und Kommandozeile sind auf Deutsch, der
 Projektbericht steht in [`docs/projektbericht.md`](docs/projektbericht.md).

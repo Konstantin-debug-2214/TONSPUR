@@ -46,7 +46,14 @@ from tonspur.gui.metadata_tab import MetadataTab
 from tonspur.gui.player import PlaybackError, Player
 from tonspur.gui.queue_panel import QueuePanel
 from tonspur.gui.session import ExportOptions, Session
-from tonspur.gui.settings import load_options, load_out_dir, save_options, save_out_dir
+from tonspur.gui.settings import (
+    load_online_search,
+    load_options,
+    load_out_dir,
+    save_online_search,
+    save_options,
+    save_out_dir,
+)
 from tonspur.gui.shell import move_to_trash, reveal_in_folder
 from tonspur.gui.theme import Text
 from tonspur.gui.waveform_view import LOADING, UNAVAILABLE, Timeline, WaveformView
@@ -131,6 +138,7 @@ class MainWindow(QMainWindow):
         if settings is not None:
             self.session.set_options(load_options(settings))
             self.session.set_out_dir(load_out_dir(settings))
+            self.session.set_online_search(load_online_search(settings))
         self._selected: int | None = None
         self._shown_duration: float | None = None
         self._position: float | None = None  # playback position, seconds of the source
@@ -230,6 +238,8 @@ class MainWindow(QMainWindow):
         self.metadata_tab.tagsEdited.connect(self._on_tags_edited)
         self.metadata_tab.replaceCoverRequested.connect(self._choose_cover)
         self.metadata_tab.searchRequested.connect(self._search_again)
+        self.metadata_tab.set_online_search(self.session.online_search)
+        self.metadata_tab.onlineSearchToggled.connect(self.set_online_search)
         self.tabs = QStackedWidget()
         self.tabs.addWidget(self.export_tab)
         self.tabs.addWidget(self.metadata_tab)
@@ -610,6 +620,14 @@ class MainWindow(QMainWindow):
     def _on_tags_edited(self, tags: object) -> None:
         if self._selected is not None:
             self.session.edit_tags(self._selected, self.metadata_tab.tags())
+
+    def set_online_search(self, on: bool) -> None:
+        """Switch the online search on or off and remember it."""
+        self.session.set_online_search(on)
+        if self.metadata_tab.online_search() != on:
+            self.metadata_tab.set_online_search(on)
+        if self._settings is not None:
+            save_online_search(self._settings, on)
 
     def _search_again(self) -> None:
         if self._selected is not None:

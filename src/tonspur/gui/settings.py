@@ -1,5 +1,5 @@
-"""Remembers the export settings between runs (QSettings; on Windows the registry
-under HKEY_CURRENT_USER\\Software\\Tonspur\\Tonspur)."""
+"""Remembers the export settings and the online search switch between runs
+(QSettings; on Windows the registry under HKEY_CURRENT_USER\\Software\\Tonspur\\Tonspur)."""
 
 import logging
 from pathlib import Path
@@ -21,6 +21,7 @@ _NORMALIZE = "export/normalize"
 _TEMPO = "export/tempo"
 _REMOVE_VOCALS = "export/remove_vocals"
 _OUT_DIR = "export/out_dir"
+_ONLINE_SEARCH = "online/search"
 
 
 def user_settings() -> QSettings:
@@ -83,3 +84,12 @@ def load_out_dir(settings: QSettings) -> Path | None:
 
 def save_out_dir(settings: QSettings, out_dir: Path | None) -> None:
     settings.setValue(_OUT_DIR, str(out_dir) if out_dir is not None else "")
+
+
+def load_online_search(settings: QSettings) -> bool:
+    """Whether the online search is on; on unless the user switched it off."""
+    return _stored_bool(settings, _ONLINE_SEARCH, True)
+
+
+def save_online_search(settings: QSettings, on: bool) -> None:
+    settings.setValue(_ONLINE_SEARCH, on)

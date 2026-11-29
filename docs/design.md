@@ -147,7 +147,23 @@ bleibt, die neue bekommt wie immer „ (1)“.
 - Rechts die Felder Interpret, Titel, Album, Jahr (2 × 2), mit Unterstrich statt Rahmen.
   Darunter „✓ automatisch gefunden über MusicBrainz“ in `ok`, bei fehlender Verbindung
   stattdessen „MusicBrainz nicht erreichbar, Metadaten aus der Quelldatei übernommen“.
-  Rechts daneben der Knopf „Erneut suchen“.
+  Rechts daneben der Schalter „Online-Suche“ (Schalter wie im Reiter „Export“, Text
+  `BODY`, ohne Unterzeile; der Tooltip nennt MusicBrainz, AcoustID und Cover Art Archive)
+  und ganz rechts der Knopf „Erneut suchen“. Die Statuszeile bleibt zweizeilig; der
+  längste Text bricht neben Schalter und Knopf in zwei Zeilen um.
+
+### Online-Suche
+
+- Der Schalter gilt für alle Dateien, nicht für die gewählte Zeile, und bleibt auch ohne
+  gewählte Datei bedienbar. Standard: an; gemerkt per `QSettings`.
+- **Aus:** keine automatische Suche nach dem Hinzufügen, „Erneut suchen“ gesperrt, eine
+  laufende Suche hört vor ihrer nächsten Anfrage auf. Die Statuszeile zeigt bei jeder
+  Datei „Online-Suche ausgeschaltet“ (`muted`), auch wenn früher etwas gefunden wurde;
+  gefundene Tags und Cover bleiben. Tonspur öffnet dann keine einzige Netzwerkverbindung.
+- **Wieder an:** Dateien, die wegen des Schalters nicht gesucht wurden, werden jetzt
+  gesucht; bei den übrigen erscheint wieder ihr letzter Stand.
+- Gewählt wurde dieser Platz statt des Info-Felds, weil die Suche hier wirkt und ihr
+  Ergebnis hier steht; im Info-Feld wäre der Schalter versteckt.
 
 ## Zielordner
 

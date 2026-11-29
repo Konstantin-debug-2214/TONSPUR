@@ -815,7 +815,7 @@ def test_main_button_cancels_a_running_conversion(
     window: MainWindow, make_audio: Callable[..., Path]
 ) -> None:
     source = make_audio("Lang.wav", duration=600.0)
-    window.session.auto_lookup = False
+    window.session.set_online_search(False)
     click(window.export_tab.normalize_switch)  # two passes keep ffmpeg busy for a while
 
     window.add_files([source])

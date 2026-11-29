@@ -130,7 +130,7 @@ def test_row_dots_hop_during_the_analysis_and_rest_while_waiting(panel: QueuePan
 
 @pytest.mark.ffmpeg
 def test_new_file_shows_its_analysis(window: MainWindow, make_audio: Callable[..., Path]) -> None:
-    window.session.auto_lookup = False
+    window.session.set_online_search(False)
     rows = window.queue_panel.list.rows
     (job_id,) = window.add_files([make_audio("Lied.wav", duration=1.0)])
     wait_until(lambda: window.session.job(job_id).info is not None)
@@ -186,7 +186,7 @@ def test_menu_tells_the_notices_word_for_word(panel: QueuePanel) -> None:
 def test_notice_of_a_real_conversion_reaches_the_row(
     window: MainWindow, make_audio: Callable[..., Path]
 ) -> None:
-    window.session.auto_lookup = False
+    window.session.set_online_search(False)
     (job_id,) = window.add_files([make_audio("Lied.wav", duration=1.0, channels=1)])
     wait_until(lambda: window.session.job(job_id).info is not None)
     wait_until(lambda: window.main_button.text() == "1 Datei konvertieren")

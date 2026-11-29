@@ -22,7 +22,7 @@ MIDDLE = 60
 
 
 def add(window: MainWindow, *files: Path) -> list[int]:
-    window.session.auto_lookup = False
+    window.session.set_online_search(False)
     ids = window.add_files(list(files))
     wait_until(lambda: window.waveform.waveform() is not None)
     wait_until(lambda: all(window.session.job(job_id).info is not None for job_id in ids))

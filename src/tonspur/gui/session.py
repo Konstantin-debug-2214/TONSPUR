@@ -52,6 +52,8 @@ class LookupState(Enum):
     FOUND = "found"
     NOT_FOUND = "not_found"
     UNAVAILABLE = "unavailable"
+    OFF = "off"
+    """Not searched because the online search is switched off."""
 
 
 class CoverOrigin(Enum):
@@ -91,6 +93,8 @@ class FileMetadata:
     """The user changed a field; an automatic search no longer overwrites the tags."""
     search_id: int = 0
     cancel: threading.Event = field(default_factory=threading.Event)
+    search_cancel: threading.Event = field(default_factory=threading.Event)
+    """Stops the running online search; a new search gets a new one."""
 
 
 @dataclass(frozen=True)
@@ -134,9 +138,9 @@ class Session(QObject):
     _waveformLoaded = Signal(int, object)  # noqa: N815 (job id, Waveform or None)
     _previewRendered = Signal(int, object, object)  # noqa: N815 (request, key, result)
 
-    def __init__(self, *, max_workers: int | None = None, auto_lookup: bool = True) -> None:
+    def __init__(self, *, max_workers: int | None = None, online_search: bool = True) -> None:
         super().__init__()
-        self.auto_lookup = auto_lookup
+        self._online_search = online_search
         self.options = ExportOptions()
         """The export settings used last; new files start with them."""
         self._options: dict[int, ExportOptions] = {}
@@ -229,6 +233,12 @@ class Session(QObject):
             return self._preview[1]
         return None
 
+    @property
+    def online_search(self) -> bool:
+        """Whether files are looked up online (MusicBrainz, AcoustID, Cover Art Archive).
+        Off, the session opens no network connection at all."""
+        return self._online_search
+
     def pending_count(self) -> int:
         """Number of files the main button would convert."""
         return sum(_convertible(job) for job in self._queue.jobs())
@@ -309,7 +319,9 @@ class Session(QObject):
         conversion of them is cancelled. No file is deleted. Returns the removed ids."""
         ids = self._queue.remove(job_id)
         for removed in ids:
-            self._metadata.pop(removed).cancel.set()
+            entry = self._metadata.pop(removed)
+            entry.cancel.set()
+            entry.search_cancel.set()
             for store in (
                 self._options, self._trims, self._parents, self._waveforms, self._snapshots,
                 self._outputs,
@@ -388,11 +400,32 @@ class Session(QObject):
         entry.cover_origin = CoverOrigin.OWN
         self.metadataChanged.emit(job_id)
 
+    def set_online_search(self, on: bool) -> None:
+        """Switch the online search on or off.
+
+        Off, running searches stop before their next request, no file is searched
+        after it has been added, and search_again does nothing. Switched on again, the
+        files that were not searched because of it are searched now.
+        """
+        if on == self._online_search:
+            return
+        self._online_search = on
+        for job_id, entry in list(self._metadata.items()):
+            if not on:
+                if entry.lookup is LookupState.SEARCHING:
+                    entry.search_cancel.set()
+                    entry.search_id += 1  # whatever still arrives is outdated
+                    entry.lookup = LookupState.OFF
+                    self.metadataChanged.emit(job_id)
+            elif entry.lookup is LookupState.OFF and job_id not in self._parents:
+                self._start_search(job_id, self._queue.job(job_id).source, entry)
+
     def search_again(self, job_id: int) -> None:
-        """Search online for the file once more; a match replaces tags and cover."""
+        """Search online for the file once more; a match replaces tags and cover.
+        Does nothing while the online search is switched off."""
         job = self._queue.job(job_id)
         entry = self._metadata[job_id]
-        if job.info is None or not entry.loaded:
+        if not self._online_search or job.info is None or not entry.loaded:
             return
         entry.edited = False
         self._start_search(job_id, job.source, entry)
@@ -417,6 +450,7 @@ class Session(QObject):
         self._closed = True
         for entry in self._metadata.values():
             entry.cancel.set()
+            entry.search_cancel.set()
         self._cancel.set()
         self._preview_cancel.set()
         self._pool.shutdown(wait=False, cancel_futures=True)
@@ -554,18 +588,20 @@ class Session(QObject):
         self._previewRendered.emit(request, key, result)
 
     def _search(
-        self, job_id: int, search_id: int, source: Path, tags: Tags, entry: FileMetadata
+        self, job_id: int, search_id: int, source: Path, tags: Tags, cancel: threading.Event
     ) -> None:
-        """Worker thread: online search for one file."""
+        """Worker thread: online search for one file. ``cancel`` stops it."""
+        if cancel.is_set():
+            return
         service = lookup.default_service()
         try:
-            matches = service.search(source, tags, cancel=entry.cancel)
+            matches = service.search(source, tags, cancel=cancel)
             if not matches or matches[0].score < lookup.AUTO_APPLY_SCORE:
                 result = _SearchResult(LookupState.NOT_FOUND)
             else:
                 best = matches[0]
                 try:
-                    cover = service.fetch_cover(best, cancel=entry.cancel)
+                    cover = service.fetch_cover(best, cancel=cancel)
                 except LookupUnavailableError as exc:
                     logger.warning("Online cover for %s failed: %s", source, exc)
                     cover = None
@@ -584,9 +620,17 @@ class Session(QObject):
         self._searchFinished.emit(job_id, search_id, result)
 
     def _start_search(self, job_id: int, source: Path, entry: FileMetadata) -> None:
+        if not self._online_search:  # the only way into the network: guarded here
+            entry.lookup = LookupState.OFF
+            self.metadataChanged.emit(job_id)
+            return
+        entry.search_cancel.set()  # a search that still runs is outdated
+        entry.search_cancel = threading.Event()
         entry.search_id += 1
         entry.lookup = LookupState.SEARCHING
-        self._pool.submit(self._search, job_id, entry.search_id, source, entry.tags, entry)
+        self._pool.submit(
+            self._search, job_id, entry.search_id, source, entry.tags, entry.search_cancel
+        )
         self.metadataChanged.emit(job_id)
 
     # --- Worker results (GUI thread) ----------------------------------------
@@ -601,11 +645,8 @@ class Session(QObject):
             entry.tags = result.tags
         if entry.cover is None and result.cover is not None:
             entry.cover, entry.cover_origin = result.cover, CoverOrigin.SOURCE
-        if self.auto_lookup:
-            self._start_search(job_id, self._queue.job(job_id).source, entry)
-        else:
-            entry.lookup = LookupState.NOT_FOUND
-            self.metadataChanged.emit(job_id)
+        # Switched off, this only notes that the file was not searched.
+        self._start_search(job_id, self._queue.job(job_id).source, entry)
         # Clips that were cut before the original had been read.
         for clip_id in self.clips_of(job_id):
             clip = self._metadata[clip_id]

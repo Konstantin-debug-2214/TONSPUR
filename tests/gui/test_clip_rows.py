@@ -149,7 +149,7 @@ def test_button_needs_markers_that_cut(window: MainWindow, make_audio: Callable[
 def test_click_puts_the_clip_below_its_original(
     window: MainWindow, make_audio: Callable[..., Path]
 ) -> None:
-    window.session.auto_lookup = False
+    window.session.set_online_search(False)
     first, second = add(
         window, make_audio("Eins.wav", duration=40.0), make_audio("Zwei.wav", duration=40.0)
     )
@@ -188,7 +188,7 @@ def test_click_puts_the_clip_below_its_original(
 def test_clip_is_selected_played_and_changed_like_a_file(
     window: MainWindow, make_audio: Callable[..., Path], sinks: list[FakeSink]
 ) -> None:
-    window.session.auto_lookup = False
+    window.session.set_online_search(False)
     (job_id,) = add(window, make_audio("Lied.wav", duration=40.0))
     set_trim(window, START, END)
     clip = window.make_clip()
@@ -233,7 +233,7 @@ def test_clip_is_selected_played_and_changed_like_a_file(
 def test_clip_takes_tags_and_cover_of_the_original_and_is_exported(
     window: MainWindow, make_audio: Callable[..., Path]
 ) -> None:
-    window.session.auto_lookup = False
+    window.session.set_online_search(False)
     source = make_audio(
         "Lied Ä.mp3", duration=40.0, tags={"title": "Alt", "artist": "Wir"}, cover=True
     )

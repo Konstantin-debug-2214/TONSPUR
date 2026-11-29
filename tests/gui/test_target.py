@@ -167,7 +167,7 @@ def test_remembered_folder_that_is_gone_counts_as_not_chosen(tmp_path: Path) -> 
 def test_converted_files_go_to_the_target_folder(
     window: MainWindow, make_audio: Callable[..., Path], tmp_path: Path
 ) -> None:
-    window.session.auto_lookup = False
+    window.session.set_online_search(False)
     folder = tmp_path / "Ziel mit Ümlaut"
     folder.mkdir()
     first, second = window.add_files(
@@ -357,7 +357,7 @@ def test_explorer_that_does_not_start_is_reported(
 def test_converted_file_is_revealed_from_the_real_queue(
     window: MainWindow, launched: list[object], make_audio: Callable[..., Path], tmp_path: Path
 ) -> None:
-    window.session.auto_lookup = False
+    window.session.set_online_search(False)
     broken = tmp_path / "Kaputt.mp3"
     broken.write_text("kein Audio", encoding="utf-8")
     window.add_files([make_audio("Lied.wav", duration=1.0), broken])
