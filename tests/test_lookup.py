@@ -3,6 +3,7 @@
 import logging
 import threading
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs
@@ -13,7 +14,7 @@ import pytest
 from tonspur import cli
 from tonspur.core import lookup
 from tonspur.core.convert import convert
-from tonspur.core.cover import PNG, Cover, read_cover
+from tonspur.core.cover import JPEG, PNG, Cover, read_cover
 from tonspur.core.errors import CancelledError, FfmpegNotFoundError, LookupUnavailableError
 from tonspur.core.ffmpeg import find_binary
 from tonspur.core.formats import AudioFormat
@@ -1235,34 +1236,67 @@ def test_cli_convert_with_lookup_offline_succeeds_with_a_notice(
 # --- Real requests (uv run pytest -m online) ---------------------------------
 
 
+@contextmanager
+def live_service() -> Iterator[LookupService]:
+    """The real service. Only checks that the answers are plausible, never values that
+    change in the database; a busy or slow service (HTTP 503 or 429, time-out) skips
+    the test instead of failing it. Any other failure still fails."""
+    service = LookupService()
+    statuses: list[int] = []
+    service._client.event_hooks["response"].append(
+        lambda response: statuses.append(response.status_code)
+    )
+    try:
+        yield service
+    except LookupUnavailableError as exc:
+        cause = exc.__cause__
+        busy = {httpx.codes.SERVICE_UNAVAILABLE, httpx.codes.TOO_MANY_REQUESTS} & set(statuses)
+        slow = isinstance(cause, httpx.TimeoutException) or (
+            isinstance(cause, lookup.ResponseLimitError) and "longer" in str(cause)
+        )
+        if busy or slow:
+            pytest.skip(f"Dienst ausgelastet oder zu langsam: {exc} ({cause!r}, {statuses})")
+        raise
+    finally:
+        service.close()
+
+
+def plausible(matches: list[Match]) -> None:
+    assert matches, "MusicBrainz knows this one"
+    assert all(match.artist and match.title and match.recording_id for match in matches)
+    assert any("bohemian rhapsody" in (match.title or "").lower() for match in matches)
+    assert 0 <= matches[0].score <= 100
+
+
 @pytest.mark.online
 def test_online_text_search_and_cover() -> None:
-    service = LookupService()
+    with live_service() as service:
+        matches = service.search(Path("egal.mp3"), Tags(artist="Queen", title="Bohemian Rhapsody"))
+        plausible(matches)
 
-    matches = service.search(Path("egal.mp3"), Tags(artist="Queen", title="Bohemian Rhapsody"))
+        # Some releases have no front cover; one of the matches does.
+        cover = next(
+            (found for match in matches[:5] if (found := service.fetch_cover(match))), None
+        )
 
-    assert matches, "MusicBrainz knows this one"
-    best = matches[0]
-    assert (best.artist, best.title) == ("Queen", "Bohemian Rhapsody")
-    assert best.score >= AUTO_APPLY_SCORE
-    assert best.album and best.year and best.release_id
-    cover = service.fetch_cover(best)
-    assert cover is not None and len(cover.data) > 1000
+    assert cover is not None, "no cover for any of the first matches"
+    assert cover.mime in (JPEG, PNG) and len(cover.data) > 1000
 
 
 @pytest.mark.online
 def test_online_file_name_search() -> None:
-    matches = LookupService().search(
-        Path("03 Queen - Bohemian Rhapsody (Official Video) [HD].mp4"), Tags()
-    )
+    with live_service() as service:
+        matches = service.search(
+            Path("03 Queen - Bohemian Rhapsody (Official Video) [HD].mp4"), Tags()
+        )
 
-    assert matches and matches[0].score >= AUTO_APPLY_SCORE
-    assert (matches[0].artist, matches[0].title) == ("Queen", "Bohemian Rhapsody")
+    plausible(matches)
 
 
 @pytest.mark.online
 def test_online_search_without_result() -> None:
-    assert LookupService().search(Path("x.mp3"), Tags(title="qqxzzv jkwwpq zzyxq")) == []
+    with live_service() as service:
+        assert service.search(Path("x.mp3"), Tags(title="qqxzzv jkwwpq zzyxq")) == []
 
 
 @pytest.mark.online
@@ -1274,4 +1308,5 @@ def test_online_acoustid_accepts_key_and_fingerprint(make_audio: Callable[..., P
     source = make_audio("Sinus.mp3", duration=20.0)
 
     # A sine tone matches nothing; the point is that AcoustID accepts the request.
-    assert LookupService()._search_fingerprint(source, key, None) == []
+    with live_service() as service:
+        assert service._search_fingerprint(source, key, None) == []

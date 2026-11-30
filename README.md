@@ -125,8 +125,11 @@ The command line speaks German, like the interface. Converted files go next to t
 source unless you name a folder, and their paths are printed one per line.
 
 ```powershell
-# Extract the audio of a video as MP3 with 192 kbit/s
-tonspur convert "Konzert.mp4" --format mp3 --quality 192
+# Convert an audio file to MP3 with 192 kbit/s
+tonspur convert "Lied.flac" --format mp3 --quality 192
+
+# Extract the audio of a video as M4A
+tonspur convert "Konzert.mp4" --format m4a
 
 # Convert every media file in a folder to FLAC, normalized, into another folder
 tonspur convert "D:\Musik\Neu" --format flac --normalize --out "D:\Musik\FLAC"

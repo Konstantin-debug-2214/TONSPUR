@@ -15,7 +15,7 @@ Gebaut wurde sie in gut 4 Tagen statt der vorab geschätzten 24 Personentage. De
 
 ## Vorgehen
 
-Das Projekt lief in acht Phasen mit vier Meilensteinen. Leitregel: erst die gesamte Logik (`core`) mit Kommandozeile und Tests, dann die Oberfläche. So musste die GUI kaum Logik nachziehen, und alles bleibt über die CLI automatisierbar.
+Das Projekt lief in acht Phasen mit vier Meilensteinen. Leitregel: erst die gesamte Logik (`core`) mit Kommandozeile und Tests, dann die Oberfläche. So musste die GUI kaum Logik nachziehen, und alle Verarbeitungsfunktionen bleiben über die CLI automatisierbar.
 
 | Phase | Inhalt | Plan (PT) | Fertig |
 | --- | --- | --- | --- |
