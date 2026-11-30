@@ -101,13 +101,22 @@ def test_every_request_is_checked_against_the_allowed_hosts() -> None:
     assert not any(lookup.host_allowed(httpx.URL(url)) for url in refused)
 
 
-def test_a_redirect_elsewhere_is_never_followed(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Should the Cover Art Archive point somewhere else, Tonspur does not go there."""
+@pytest.mark.parametrize(
+    "target",
+    [
+        "https://tracker.example.org/c.png",  # a host that is not allowed
+        "http://archive.org/download/c.png",  # an allowed host, but without TLS
+        "http://coverartarchive.org/release/x/front-500",  # back to the archive, no TLS
+    ],
+)
+def test_a_redirect_elsewhere_is_never_followed(target: str) -> None:
+    """Should the Cover Art Archive point somewhere else, or from https to http,
+    Tonspur does not go there: the allow list is checked for every redirect."""
     sent: list[str] = []
 
     def handle(request: httpx.Request) -> httpx.Response:
         sent.append(str(request.url))
-        return httpx.Response(307, headers={"Location": "https://tracker.example.org/c.png"})
+        return httpx.Response(307, headers={"Location": target})
 
     service = lookup.LookupService(transport=httpx.MockTransport(handle))
     match = lookup.Match(
