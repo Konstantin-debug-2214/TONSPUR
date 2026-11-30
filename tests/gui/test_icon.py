@@ -64,11 +64,35 @@ def test_ico_holds_every_size(qapp: QApplication) -> None:
     assert not QImage.fromData(QByteArray(data), "ICO").isNull()
 
 
+def pictures(data: bytes) -> list[tuple[int, int, bytes | QImage]]:
+    """(width, bits, content) of every picture of an .ico: bitmaps as their bytes, the
+    compressed one as its decoded pixels. How a PNG is compressed differs between
+    machines (Qt's zlib picks its code by CPU features), the pixels do not."""
+    found: list[tuple[int, int, bytes | QImage]] = []
+    for width, _, bits, size, offset in entries(data):
+        picture = data[offset : offset + size]
+        if picture.startswith(b"\x89PNG"):
+            decoded = QImage.fromData(QByteArray(picture))
+            found.append((width, bits, decoded.convertToFormat(QImage.Format.Format_ARGB32)))
+        else:
+            found.append((width, bits, picture))
+    return found
+
+
 def test_committed_files_are_the_drawn_icon(qapp: QApplication) -> None:
     hint = "run: uv run python -m tonspur.gui.icon packaging/tonspur.ico docs/icon.png"
-    assert ICO_FILE.read_bytes() == ico_bytes(), hint
+    assert pictures(ICO_FILE.read_bytes()) == pictures(ico_bytes()), hint
     shown = QImage(str(PNG_FILE)).convertToFormat(QImage.Format.Format_ARGB32)
     assert shown == icon_image(256), hint
+
+
+def test_icon_comparison_sees_a_changed_pixel(qapp: QApplication) -> None:
+    """The control: the comparison above is not blind."""
+    data = bytearray(ico_bytes())
+    _, _, _, _, offset = entries(bytes(data))[0]  # the 16 px bitmap
+    data[offset + 40 + 4 * 8] ^= 0xFF  # one colour byte of one pixel
+
+    assert pictures(bytes(data)) != pictures(ico_bytes())
 
 
 def test_icon_command_writes_both_files(qapp: QApplication, tmp_path: Path) -> None:
