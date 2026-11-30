@@ -11,7 +11,7 @@ Gebaut wurde sie in gut 4 Tagen statt der vorab geschätzten 24 Personentage. De
 - **Oberfläche:** im Stil von Teenage Engineering nach `docs/design.md`, mit Vorschau, Wellenform und Schnittmarken, Einstellungen je Datei, Zielordner, Entfernen und Papierkorb.
 - **CLI:** bietet alle Verarbeitungsfunktionen (Konvertieren, Schneiden, Tempo, Gesangsentfernung, Normalisierung, Tags, Cover, Online-Suche) und ist die Schnittstelle für spätere Automatisierung; Vorschau, Wiedergabe und Warteschlangenverwaltung gibt es nur in der GUI.
 - **Auslieferung:** Installer `Tonspur-1.0.0-Setup.exe` (71 MB), Installation pro Benutzer ohne Admin-Rechte.
-- **Qualität:** über 640 automatische Tests, ruff und mypy ohne Befund, keine bekannten Schwachstellen in den Abhängigkeiten (pip-audit), drei Praxistests und ein Installer-Test bestanden.
+- **Qualität:** rund 700 automatische Tests, ruff und mypy ohne Befund, keine bekannten Schwachstellen in den Abhängigkeiten (pip-audit), drei Praxistests und ein Installer-Test bestanden.
 
 ## Vorgehen
 
