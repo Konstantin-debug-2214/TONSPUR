@@ -170,8 +170,10 @@ optional und standardmäßig ausgeschaltet; eingeschaltet wird sie mit dem Schal
 „ONLINE-SUCHE“ in der Fußzeile. Eingeschaltet sendet sie nur Interpret und Titel bzw. den
 Dateinamen an MusicBrainz (mit AcoustID-Key zusätzlich einen akustischen Fingerabdruck an
 AcoustID) und holt das Cover vom Cover Art Archive; die Audiodatei sendet sie nie. Mit
-ausgeschalteter Online-Suche verbindet sich Tonspur nie mit dem Internet. Keine Konten,
-keine Telemetrie, keine Update-Prüfung.
+ausgeschalteter Online-Suche stellt die GUI keine Verbindung zum Internet her. Die
+Kommandozeile ist davon unabhängig und geht nur online, wenn `--lookup` oder
+`tonspur lookup` ausdrücklich aufgerufen wird. Keine Konten, keine Telemetrie, keine
+Update-Prüfung.
 
 Die Kommandozeile `tonspur` bietet alle Verarbeitungsfunktionen (Konvertieren, Schneiden,
 Tempo, Gesangsentfernung, Normalisierung, Tags, Cover, Online-Suche); Vorschau,

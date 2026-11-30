@@ -110,7 +110,8 @@ src/tonspur/
   `Session()` und beim ersten Start mit leeren Einstellungen (Privacy by Default). Aus
   öffnet die GUI keine Netzwerkverbindung: `Session._start_search` ist der einzige Weg
   ins Netz und prüft den Schalter, der Status ist dann `LookupState.OFF`; der Reiter
-  „Metadaten & Cover“ sperrt „Erneut suchen“ und hat keinen eigenen Schalter.
+  „Metadaten & Cover“ sperrt „Erneut suchen“ und hat keinen eigenen Schalter. Beim
+  Ausschalten wird die laufende Suche abgebrochen (`FileMetadata.search_cancel`).
   Eingeschaltet werden die Dateien gesucht, die noch keine Suche hatten. Die
   GUI-Konvertierung sucht nie online. Die GUI-Test-Fixture `window` schaltet die
   (gefälschte) Suche ein.
@@ -183,8 +184,13 @@ src/tonspur/
 - **Datenschutz:** Audio wird nur lokal verarbeitet, nie hochgeladen. Netzwerk nur in
   `core/lookup.py` (httpx) und nur zu MusicBrainz, AcoustID und Cover Art Archive; dessen
   Bilder liegen beim Internet Archive, die Weiterleitung nach `archive.org` (und dessen
-  Speicher-Hosts) ist erlaubt. Ein Event-Hook prüft jede Anfrage samt Weiterleitung gegen
-  `lookup.host_allowed` (nur HTTPS, nur diese Hosts). ffmpeg und ffprobe lesen nur Dateien
+  Speicher-Hosts) ist erlaubt. Ein Event-Hook (`lookup._check_request`) prüft jede Anfrage
+  samt Weiterleitung gegen `lookup.host_allowed` (nur HTTPS, nur diese Hosts) und gegen
+  den Abbruch: Das Cancel-Event reist als Request-Extension mit, die httpx in jede
+  Weiterleitung übernimmt. Nach dem Abbruch startet eine laufende Suche keine weitere
+  Anfrage und folgt keiner Weiterleitung mehr; eine bereits laufende Anfrage endet
+  spätestens nach dem Zeitlimit (`REQUEST_TIMEOUT`), ihre Antwort wird verworfen. Ein
+  einziger `httpx.Client` je `LookupService`, kein Client pro Anfrage, kein Wächter-Thread. ffmpeg und ffprobe lesen nur Dateien
   und Pipes (`ffmpeg.LOCAL_PROTOCOLS`, `-protocol_whitelist file,pipe` vor jeder
   Eingabe), damit eine als Audio getarnte Playlist nichts aus dem Netz lädt. Keine
   Telemetrie, keine Update-Prüfung, keine Konten. Gesendet werden nur Interpret/Titel bzw.

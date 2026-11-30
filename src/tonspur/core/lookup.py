@@ -114,8 +114,17 @@ class HostNotAllowedError(httpx.RequestError):
     """A request (or a redirect) would have gone to a host that is not allowed."""
 
 
-def _check_host(request: httpx.Request) -> None:
-    """Event hook: runs before every request, redirects included."""
+_CANCEL_EXTENSION = "tonspur.cancel"
+"""Request extension that carries the cancel event; httpx copies the extensions of a
+request into the request of each redirect, so the hook sees it there as well."""
+
+
+def _check_request(request: httpx.Request) -> None:
+    """Event hook: runs before every request, redirects included. Nothing is sent once
+    the search was cancelled, and nothing goes to a host that is not allowed."""
+    cancel = request.extensions.get(_CANCEL_EXTENSION)
+    if isinstance(cancel, threading.Event) and cancel.is_set():
+        raise CancelledError()
     if not host_allowed(request.url):
         raise HostNotAllowedError(f"host not allowed: {request.url.host}", request=request)
 
@@ -438,7 +447,7 @@ class LookupService:
             headers={"User-Agent": user_agent(), "Accept": "application/json"},
             timeout=REQUEST_TIMEOUT,
             follow_redirects=True,  # covers: see COVER_IMAGE_DOMAIN
-            event_hooks={"request": [_check_host]},  # nothing goes anywhere else
+            event_hooks={"request": [_check_request]},  # again for every redirect
         )
         self._limiters = {
             MUSICBRAINZ: RateLimiter(MUSICBRAINZ_INTERVAL, clock=clock, sleep=sleep),
@@ -627,16 +636,27 @@ class LookupService:
 
         None for HTTP 404 with ``allow_missing``. Raises LookupUnavailableError for
         network errors and every other unexpected status, or CancelledError.
+
+        Once ``cancel`` is set, no further request starts, not even a redirect; a
+        request already on its way ends at the latest after REQUEST_TIMEOUT, and its
+        answer is dropped.
         """
         limiter = self._limiters[service]
+        extensions = {_CANCEL_EXTENSION: cancel} if cancel is not None else None
         for attempt in (1, 2):
             limiter.wait(cancel)
             try:
-                response = self._client.request(method, url, params=params, data=data)
+                response = self._client.request(
+                    method, url, params=params, data=data, extensions=extensions
+                )
             except (httpx.HTTPError, httpx.InvalidURL) as exc:
+                if cancel is not None and cancel.is_set():
+                    raise CancelledError() from exc
                 # Type and message only; request bodies are never logged.
                 logger.warning("%s request failed: %s: %s", service, type(exc).__name__, exc)
                 raise LookupUnavailableError(service) from exc
+            if cancel is not None and cancel.is_set():
+                raise CancelledError()
             status = response.status_code
             if status == httpx.codes.OK:
                 return response

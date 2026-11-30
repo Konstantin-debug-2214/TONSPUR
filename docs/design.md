@@ -164,8 +164,10 @@ bleibt, die neue bekommt wie immer „ (1)“.
 - Der Schalter gilt für alle Dateien, nicht für die gewählte Zeile, und ist auch ohne
   Datei bedienbar. **Standard: aus** (Privacy by Default), auch beim ersten Start; gemerkt
   per `QSettings`.
-- **Aus:** keine automatische Suche nach dem Hinzufügen, „Erneut suchen“ gesperrt, eine
-  laufende Suche hört vor ihrer nächsten Anfrage auf. Die Statuszeile im Reiter
+- **Aus:** keine automatische Suche nach dem Hinzufügen, „Erneut suchen“ gesperrt. Eine
+  laufende Suche startet danach keine weitere Anfrage und folgt keiner Weiterleitung
+  mehr; eine bereits laufende Anfrage endet spätestens nach dem Zeitlimit, ihre Antwort
+  wird verworfen. Die Statuszeile im Reiter
   „Metadaten & Cover“ zeigt bei jeder Datei „Online-Suche ausgeschaltet – in der Fußzeile
   einschalten“ (`muted`), auch wenn früher etwas gefunden wurde; gefundene Tags und Cover
   bleiben. Tonspur öffnet dann keine einzige Netzwerkverbindung.

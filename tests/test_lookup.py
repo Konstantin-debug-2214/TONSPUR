@@ -461,6 +461,100 @@ def test_search_can_be_cancelled(net: FakeNet) -> None:
     assert net.requests == []
 
 
+class CancelInFlight(httpx.BaseTransport):
+    """Answers every request with ``answer`` and sets ``cancel`` while doing so: the
+    search is cancelled while the request is on its way, as when the user switches the
+    online search off. No threads and no waiting, so nothing depends on timing."""
+
+    def __init__(self, answer: Callable[[httpx.Request], httpx.Response]) -> None:
+        self.answer = answer
+        self.cancel = threading.Event()
+        self.requests: list[httpx.Request] = []
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        self.cancel.set()
+        return self.answer(request)
+
+
+def cover_match() -> Match:
+    """A match with a release and a release group: fetch_cover may ask twice."""
+    return Match(
+        artist="Die Ärzte",
+        title="Schrei nach Liebe",
+        album="Die Bestie in Menschengestalt",
+        year="1993",
+        score=100,
+        source=MatchSource.TEXT,
+        recording_id=RECORDING,
+        release_id=ALBUM,
+        release_group_id=ALBUM_GROUP,
+    )
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        httpx.codes.NOT_FOUND,  # the release has no cover: next would be the release group
+        httpx.codes.SERVICE_UNAVAILABLE,  # slow down: next would be the repetition
+        httpx.codes.OK,  # the answer has arrived, but is dropped
+    ],
+)
+def test_no_new_request_starts_after_cancellation(status: int) -> None:
+    def cancelled_service() -> tuple[CancelInFlight, LookupService]:
+        transport = CancelInFlight(lambda request: httpx.Response(status, content=COVER_BYTES))
+        return transport, LookupService(transport=transport, sleep=lambda _: None)
+
+    transport, service = cancelled_service()
+    with pytest.raises(CancelledError):
+        service._request(
+            lookup.COVER_ART_ARCHIVE,
+            "GET",
+            f"{lookup.COVER_ART_URL}/release/{ALBUM}/front-500",
+            transport.cancel,
+            allow_missing=True,
+        )
+    assert len(transport.requests) == 1, "no repetition after the cancel"
+
+    transport, service = cancelled_service()  # the same through the public method
+    with pytest.raises(CancelledError):
+        service.fetch_cover(cover_match(), cancel=transport.cancel)
+    assert len(transport.requests) == 1, "the release group is not asked any more"
+
+
+def test_redirect_is_not_followed_after_cancellation() -> None:
+    transport = CancelInFlight(
+        lambda request: httpx.Response(
+            307, headers={"Location": f"https://archive.org/download{request.url.path}.png"}
+        )
+    )
+    service = LookupService(transport=transport, sleep=lambda _: None)
+
+    with pytest.raises(CancelledError):
+        service.fetch_cover(cover_match(), cancel=transport.cancel)
+
+    assert [request.url.host for request in transport.requests] == ["coverartarchive.org"]
+
+
+def test_redirect_is_followed_without_cancellation() -> None:
+    """The control: the same redirect does lead to the archive."""
+    hosts: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        hosts.append(request.url.host)
+        if request.url.host == "coverartarchive.org":
+            target = f"https://archive.org/download{request.url.path}.png"
+            return httpx.Response(307, headers={"Location": target})
+        return httpx.Response(200, content=COVER_BYTES)
+
+    service = LookupService(transport=httpx.MockTransport(answer), sleep=lambda _: None)
+
+    cover = service.fetch_cover(cover_match(), cancel=threading.Event())
+
+    assert cover is not None and cover.data == COVER_BYTES
+    assert hosts == ["coverartarchive.org", "archive.org"]
+
+
 # --- AcoustID ----------------------------------------------------------------
 
 
