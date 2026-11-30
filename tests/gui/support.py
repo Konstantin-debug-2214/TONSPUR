@@ -2,6 +2,7 @@
 
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -26,6 +27,15 @@ RELEASE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 PLAIN_PNG = b"\x89PNG\r\n\x1a\n" + b"kein echtes Bild"
 
 
+def _describe_condition(condition: Callable[[], bool]) -> str:
+    """Where the condition was written, so a failure in CI names the very wait."""
+    code = getattr(condition, "__code__", None)
+    name = getattr(condition, "__qualname__", repr(condition))
+    if code is None:
+        return name
+    return f"{name} ({Path(code.co_filename).name}:{code.co_firstlineno})"
+
+
 def wait_until(condition: Callable[[], bool], timeout: float = 20.0) -> None:
     """Process Qt events until ``condition`` holds; fail after ``timeout`` seconds."""
     app = QApplication.instance()
@@ -33,7 +43,7 @@ def wait_until(condition: Callable[[], bool], timeout: float = 20.0) -> None:
     deadline = time.monotonic() + timeout
     while not condition():
         if time.monotonic() > deadline:
-            raise AssertionError("timed out waiting for the GUI")
+            raise AssertionError(f"timed out waiting for the GUI: {_describe_condition(condition)}")
         app.processEvents()
         time.sleep(0.005)
     app.processEvents()

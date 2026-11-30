@@ -304,7 +304,9 @@ def run_ffmpeg(
             for thread in threads:
                 thread.join()
 
-    if stopped_by_cancel.is_set():
+    # Also when ffmpeg ended on its own before the watcher saw the cancel: a run that
+    # was cancelled before it returned never counts as done.
+    if stopped_by_cancel.is_set() or (cancel is not None and cancel.is_set()):
         _remove_output(output)
         raise CancelledError()
 
@@ -396,8 +398,8 @@ def pipe_ffmpeg(
             for thread in threads:
                 thread.join()
 
-    if stopped_by_cancel.is_set():
-        raise CancelledError()
+    if stopped_by_cancel.is_set() or (cancel is not None and cancel.is_set()):
+        raise CancelledError()  # see run_ffmpeg
     stderr = "".join(stderr_lines)
     if proc.returncode != 0:
         raise FfmpegError(

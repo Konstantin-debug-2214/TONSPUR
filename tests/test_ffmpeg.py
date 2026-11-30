@@ -199,6 +199,55 @@ def test_run_ffmpeg_cancel_stops_process_and_removes_output(media_dir: Path) -> 
     assert not target.exists()
 
 
+class LateWatcher(threading.Thread):
+    """A Thread whose cancel watcher never gets to run, as on a busy machine where
+    ffmpeg ends before the watcher looks for the first time. Other threads run."""
+
+    def start(self) -> None:
+        self.skipped = getattr(self._target, "__name__", "") == "watch_cancel"  # type: ignore[attr-defined]
+        if not self.skipped:
+            super().start()
+
+    def join(self, timeout: float | None = None) -> None:
+        if not self.skipped:
+            super().join(timeout)
+
+
+@pytest.mark.ffmpeg
+def test_run_ffmpeg_cancelled_while_ending_counts_as_cancelled(
+    media_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The cancel arrives while ffmpeg runs, but ffmpeg ends on its own before the
+    watcher sees it: still cancelled, and the output is gone (no half-wanted result)."""
+    monkeypatch.setattr(ffmpeg.threading, "Thread", LateWatcher)
+    target = media_dir / "fast fertig.wav"
+    cancel = threading.Event()
+
+    def on_progress(progress: Progress) -> None:
+        cancel.set()  # e.g. the user clicks stop just now
+
+    args = ["-f", "lavfi", "-i", "sine=duration=1", target]
+    with pytest.raises(CancelledError):
+        run_ffmpeg(args, duration=1.0, on_progress=on_progress, cancel=cancel, output=target)
+
+    assert not target.exists()
+
+
+@pytest.mark.ffmpeg
+def test_pipe_ffmpeg_cancelled_while_ending_counts_as_cancelled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(ffmpeg.threading, "Thread", LateWatcher)
+    cancel = threading.Event()
+
+    with pytest.raises(CancelledError):
+        ffmpeg.pipe_ffmpeg(
+            ["-f", "lavfi", "-i", "sine=duration=1", "-f", "s16le", "pipe:1"],
+            on_data=lambda data: cancel.set(),
+            cancel=cancel,
+        )
+
+
 def test_run_ffmpeg_with_cancel_already_set_does_not_start(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

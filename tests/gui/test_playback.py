@@ -2,13 +2,15 @@
 
 import math
 import struct
+import threading
 import wave
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 from PySide6.QtCore import QPoint, Qt
-from PySide6.QtMultimedia import QAudioFormat
+from PySide6.QtMultimedia import QAudioDevice, QAudioFormat
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from support import FakeSink, drag, layout_problems, wait_until
@@ -19,6 +21,7 @@ from tonspur.core.preview import Preview, apply_gain
 from tonspur.core.probe import probe
 from tonspur.core.waveform import Waveform
 from tonspur.gui import player as player_module
+from tonspur.gui import session as session_module
 from tonspur.gui import theme
 from tonspur.gui.player import PcmDevice, PlaybackError, Player
 from tonspur.gui.theme import Text
@@ -38,6 +41,9 @@ from tonspur.gui.waveform_view import (
 )
 from tonspur.gui.widgets import Icon, text_width
 from tonspur.gui.window import MainWindow
+
+REAL_CREATE_SINK = player_module.create_sink
+"""Taken before the fixture `sinks` puts a silent one in its place."""
 
 MIDDLE = 60  # a height at which the markers are grabbed and the bars are hit
 WIDTH = 632  # track of 600 px: one second of a 100 s file is 6 px
@@ -976,30 +982,42 @@ def test_cancelled_and_failed_previews(
     make_audio: Callable[..., Path],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Waits for events, not for time: the rendering is held at a gate until the click
+    that gives it up has happened, so the order is the same on every machine."""
     warnings: list[str] = []
     monkeypatch.setattr(window, "_warn", warnings.append)
     source = make_audio("Lied.wav", duration=2.0)
-    window.add_files([source])
+    (job_id,) = window.add_files([source])
     wait_until(lambda: waveform_shown(window))
     button = window.file_header.play_button
 
+    entered, release, returned = threading.Event(), threading.Event(), threading.Event()
+    real_render = session_module.render_preview
+
+    def gated_render(*args: object, **kwargs: Any) -> Preview:
+        entered.set()
+        if not release.wait(60):  # only against hanging forever if the test breaks
+            raise AssertionError("the test never released the rendering")
+        try:
+            return real_render(*args, **kwargs)  # type: ignore[arg-type]
+        finally:
+            returned.set()
+
+    monkeypatch.setattr(session_module, "render_preview", gated_render)
+
     # A second click while the preview is rendered gives it up.
     button.click()
+    wait_until(entered.is_set)
     button.click()
     assert not window.is_rendering_preview() and button.icon_shown() is Icon.PLAY
-    for _ in range(40):
-        QTest.qWait(10)
+    release.set()
+    wait_until(returned.is_set)
+    QApplication.processEvents()  # whatever the worker sent has arrived now
+    assert window.session.cached_preview(job_id) is None, "a given-up preview is not kept"
     assert not window.player.is_playing() and sinks == []
 
-    def removed() -> bool:
-        # The cancelled ffmpeg may hold the file for a moment longer.
-        try:
-            source.unlink()
-        except PermissionError:
-            return False
-        return True
-
-    wait_until(removed)
+    # The given-up rendering never started ffmpeg, so nothing holds the file.
+    source.unlink()
     button.click()
     wait_until(lambda: bool(warnings))
 
@@ -1026,6 +1044,33 @@ def test_missing_audio_output_is_reported(
 
     assert warnings == ["Kein Audiogerät für die Wiedergabe gefunden."]
     assert not window.player.is_playing()
+    assert window.file_header.play_button.icon_shown() is Icon.PLAY
+
+
+@pytest.mark.ffmpeg
+def test_without_audio_device_the_real_sink_reports_instead_of_hanging(
+    window: MainWindow, make_audio: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As on a machine without sound card (GitHub's runners): the real create_sink,
+    not a fake one, finds no output and the window says so; nothing waits for it."""
+
+    class NoDevices:
+        @staticmethod
+        def defaultAudioOutput() -> QAudioDevice:  # noqa: N802
+            return QAudioDevice()  # a null device: there is none
+
+    warnings: list[str] = []
+    monkeypatch.setattr(window, "_warn", warnings.append)
+    monkeypatch.setattr(player_module, "create_sink", REAL_CREATE_SINK)
+    monkeypatch.setattr(player_module, "QMediaDevices", NoDevices)
+    window.add_files([make_audio("Lied.wav", duration=1.0)])
+    wait_until(lambda: waveform_shown(window))
+
+    window.toggle_playback()
+    wait_until(lambda: bool(warnings))
+
+    assert warnings == ["Kein Audiogerät für die Wiedergabe gefunden."]
+    assert not window.player.is_playing() and not window.is_rendering_preview()
     assert window.file_header.play_button.icon_shown() is Icon.PLAY
 
 

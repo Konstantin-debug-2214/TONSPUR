@@ -50,7 +50,10 @@ src/tonspur/
   im GUI-Thread. `core` meldet Fortschritt über Callbacks; die GUI übersetzt sie in
   Qt-Signale.
 - Jeder Job ist abbrechbar (Cancel-Token). Der ffmpeg-Prozess wird dabei sauber
-  beendet, halbfertige Ausgabedateien werden gelöscht.
+  beendet, halbfertige Ausgabedateien werden gelöscht. Wird abgebrochen, bevor
+  `run_ffmpeg`/`pipe_ffmpeg` zurückkehren, gilt der Lauf immer als abgebrochen, auch wenn
+  ffmpeg schon von selbst fertig war (sonst landet z. B. eine aufgegebene Vorschau im
+  Cache).
 
 ### Geplante core-Module
 
