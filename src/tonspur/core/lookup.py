@@ -68,6 +68,20 @@ MUSICBRAINZ_INTERVAL = 1.1
 ACOUSTID_INTERVAL = 0.4
 
 REQUEST_TIMEOUT = httpx.Timeout(10.0, connect=5.0)
+"""Longest single wait without data: 5 s to connect, 10 s for anything else. It does
+not limit the total duration; RESPONSE_DEADLINE does."""
+
+RESPONSE_DEADLINE = 30.0
+"""Seconds one request may take with its redirects and its answer. Checked before each
+request or redirect and after each block of the answer; the wait in between is limited
+by REQUEST_TIMEOUT. The headers of an answer are not covered (see CLAUDE.md)."""
+
+MAX_JSON_BYTES = 1024 * 1024
+"""Largest answer of MusicBrainz or AcoustID (1 MB); real answers are far smaller."""
+# Covers: MAX_COVER_BYTES (10 MB) from cover.py.
+
+_MAX_REDIRECTS = 5
+_UNENCODED_HEADERS = {"content-encoding", "content-length", "transfer-encoding"}
 
 # A rate-limited request (HTTP 429 or 503) is repeated once, after at most this long.
 _MAX_RETRY_DELAY = 5.0
@@ -112,6 +126,10 @@ def host_allowed(url: httpx.URL) -> bool:
 
 class HostNotAllowedError(httpx.RequestError):
     """A request (or a redirect) would have gone to a host that is not allowed."""
+
+
+class ResponseLimitError(httpx.RequestError):
+    """An answer took longer than RESPONSE_DEADLINE or was larger than allowed."""
 
 
 _CANCEL_EXTENSION = "tonspur.cancel"
@@ -446,9 +464,12 @@ class LookupService:
             transport=transport,
             headers={"User-Agent": user_agent(), "Accept": "application/json"},
             timeout=REQUEST_TIMEOUT,
-            follow_redirects=True,  # covers: see COVER_IMAGE_DOMAIN
-            event_hooks={"request": [_check_request]},  # again for every redirect
+            # Redirects (covers, see COVER_IMAGE_DOMAIN) are followed in _send, where
+            # time and size are checked; the hook runs for each of them as well.
+            follow_redirects=False,
+            event_hooks={"request": [_check_request]},
         )
+        self._clock = clock
         self._limiters = {
             MUSICBRAINZ: RateLimiter(MUSICBRAINZ_INTERVAL, clock=clock, sleep=sleep),
             ACOUSTID: RateLimiter(ACOUSTID_INTERVAL, clock=clock, sleep=sleep),
@@ -525,6 +546,7 @@ class LookupService:
                 f"{COVER_ART_URL}/{kind}/{mbid}/front-{COVER_SIZE}",
                 cancel,
                 allow_missing=True,
+                max_bytes=MAX_COVER_BYTES,
             )
             if response is None:
                 continue
@@ -631,24 +653,26 @@ class LookupService:
         params: Mapping[str, str] | None = None,
         data: Mapping[str, str] | None = None,
         allow_missing: bool = False,
+        max_bytes: int = MAX_JSON_BYTES,
     ) -> httpx.Response | None:
         """One request, repeated once if the service asks to slow down.
 
         None for HTTP 404 with ``allow_missing``. Raises LookupUnavailableError for
-        network errors and every other unexpected status, or CancelledError.
+        network errors, every other unexpected status and an answer that takes longer
+        than RESPONSE_DEADLINE or is larger than ``max_bytes``, or CancelledError.
 
-        Once ``cancel`` is set, no further request starts, not even a redirect; a
-        request already on its way ends at the latest after REQUEST_TIMEOUT, and its
-        answer is dropped.
+        Once ``cancel`` is set, no further request starts, not even a redirect, and the
+        answer on its way is dropped after its next block of data.
         """
         limiter = self._limiters[service]
-        extensions = {_CANCEL_EXTENSION: cancel} if cancel is not None else None
+        extensions = {_CANCEL_EXTENSION: cancel} if cancel is not None else {}
         for attempt in (1, 2):
             limiter.wait(cancel)
             try:
-                response = self._client.request(
+                request = self._client.build_request(
                     method, url, params=params, data=data, extensions=extensions
                 )
+                response = self._send(request, cancel, max_bytes)
             except (httpx.HTTPError, httpx.InvalidURL) as exc:
                 if cancel is not None and cancel.is_set():
                     raise CancelledError() from exc
@@ -675,6 +699,30 @@ class LookupService:
             raise LookupUnavailableError(service)
         raise AssertionError("unreachable")
 
+    def _send(
+        self, request: httpx.Request, cancel: threading.Event | None, max_bytes: int
+    ) -> httpx.Response:
+        """Send ``request``, follow its redirects and read the answer in blocks.
+
+        Returns the final answer, fully read. Raises ResponseLimitError once
+        RESPONSE_DEADLINE has passed (checked before each request and after each block)
+        or the answer grows beyond ``max_bytes``, CancelledError once ``cancel`` is set
+        (the event hook checks it before each request, this loop after each block),
+        or another httpx error.
+        """
+        deadline = self._clock() + RESPONSE_DEADLINE
+        for _ in range(_MAX_REDIRECTS + 1):
+            if self._clock() > deadline:
+                raise ResponseLimitError(_too_slow(), request=request)
+            response = self._client.send(request, stream=True)
+            try:
+                if response.next_request is None:
+                    return _read(response, cancel, max_bytes, deadline, self._clock)
+                request = response.next_request  # the body of a redirect is not read
+            finally:
+                response.close()
+        raise httpx.TooManyRedirects("too many redirects", request=request)
+
     @staticmethod
     def _json(service: str, response: httpx.Response) -> dict[str, Any]:
         try:
@@ -686,6 +734,49 @@ class LookupService:
             logger.warning("%s sent unexpected JSON", service)
             raise LookupUnavailableError(service)
         return data
+
+
+def _too_slow() -> str:
+    return f"answer took longer than {RESPONSE_DEADLINE:g} s"
+
+
+def _read(
+    response: httpx.Response,
+    cancel: threading.Event | None,
+    max_bytes: int,
+    deadline: float,
+    clock: Callable[[], float],
+) -> httpx.Response:
+    """Read a streamed answer block by block and return it as a complete response.
+
+    After each block: cancelled → CancelledError at once; more than ``max_bytes``
+    (decoded) or past ``deadline`` → ResponseLimitError. An announced Content-Length
+    above ``max_bytes`` is refused before anything is read.
+    """
+    request = response.request
+    announced = response.headers.get("Content-Length", "")
+    if announced.isdigit() and int(announced) > max_bytes:
+        raise ResponseLimitError(f"answer larger than {max_bytes} bytes", request=request)
+    blocks: list[bytes] = []
+    size = 0
+    for block in response.iter_bytes():
+        if cancel is not None and cancel.is_set():
+            raise CancelledError()
+        size += len(block)
+        if size > max_bytes:
+            raise ResponseLimitError(f"answer larger than {max_bytes} bytes", request=request)
+        if clock() > deadline:
+            raise ResponseLimitError(_too_slow(), request=request)
+        blocks.append(block)
+    # The content is decoded already; headers that describe the encoding would not fit.
+    headers = [
+        (name, value)
+        for name, value in response.headers.multi_items()
+        if name.lower() not in _UNENCODED_HEADERS
+    ]
+    return httpx.Response(
+        response.status_code, headers=headers, content=b"".join(blocks), request=request
+    )
 
 
 def _to_fraction(value: Any) -> float:

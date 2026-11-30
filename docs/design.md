@@ -166,8 +166,8 @@ bleibt, die neue bekommt wie immer „ (1)“.
   per `QSettings`.
 - **Aus:** keine automatische Suche nach dem Hinzufügen, „Erneut suchen“ gesperrt. Eine
   laufende Suche startet danach keine weitere Anfrage und folgt keiner Weiterleitung
-  mehr; eine bereits laufende Anfrage endet spätestens nach dem Zeitlimit, ihre Antwort
-  wird verworfen. Die Statuszeile im Reiter
+  mehr; eine Antwort, die gerade eintrifft, wird nach ihrem nächsten Datenblock
+  verworfen (Grenzen im Einzelnen: CLAUDE.md, „Datenschutz“). Die Statuszeile im Reiter
   „Metadaten & Cover“ zeigt bei jeder Datei „Online-Suche ausgeschaltet – in der Fußzeile
   einschalten“ (`muted`), auch wenn früher etwas gefunden wurde; gefundene Tags und Cover
   bleiben. Tonspur öffnet dann keine einzige Netzwerkverbindung.

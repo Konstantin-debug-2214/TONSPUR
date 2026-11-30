@@ -2,7 +2,7 @@
 
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs
@@ -534,6 +534,151 @@ def test_redirect_is_not_followed_after_cancellation() -> None:
         service.fetch_cover(cover_match(), cancel=transport.cancel)
 
     assert [request.url.host for request in transport.requests] == ["coverartarchive.org"]
+
+
+class Trickle(httpx.SyncByteStream):
+    """An answer that arrives block by block. Before each block ``before`` runs, e.g. to
+    move the fake clock on or to cancel; ``sent`` counts the blocks handed out."""
+
+    def __init__(self, blocks: int, size: int, before: Callable[[int], None]) -> None:
+        self.blocks, self.size, self.before = blocks, size, before
+        self.sent = 0
+        self.closed = False
+
+    def __iter__(self) -> Iterator[bytes]:
+        for index in range(self.blocks):
+            self.before(index)
+            self.sent += 1
+            yield b" " * self.size
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class Clock:
+    """Time that only passes on demand, for the service and its rate limiters."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def trickling_service(
+    stream: Trickle, clock: Clock, headers: dict[str, str] | None = None
+) -> LookupService:
+    def answer(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers=headers, stream=stream)
+
+    return LookupService(transport=httpx.MockTransport(answer), clock=clock, sleep=lambda _: None)
+
+
+def ask_musicbrainz(service: LookupService, cancel: threading.Event | None = None) -> None:
+    service._request(lookup.MUSICBRAINZ, "GET", lookup.MUSICBRAINZ_URL, cancel)
+
+
+def test_slow_trickling_answer_ends_after_the_deadline() -> None:
+    """Every block comes within the per-wait timeout, but the answer never ends: the
+    total duration stops it."""
+    clock = Clock()
+    stream = Trickle(1000, 10, lambda index: setattr(clock, "now", clock.now + 9.0))
+    service = trickling_service(stream, clock)
+
+    with pytest.raises(LookupUnavailableError):
+        ask_musicbrainz(service)
+
+    blocks_in_time = int(lookup.RESPONSE_DEADLINE // 9.0)
+    assert stream.sent == blocks_in_time + 1, "stopped at the first block past the deadline"
+    assert stream.closed
+
+
+def test_answer_in_time_is_read_completely() -> None:
+    clock = Clock()
+    stream = Trickle(5, 10, lambda index: setattr(clock, "now", clock.now + 1.0))
+    service = trickling_service(stream, clock)
+
+    response = service._request(lookup.MUSICBRAINZ, "GET", lookup.MUSICBRAINZ_URL, None)
+
+    assert response is not None and response.content == b" " * 50
+    assert stream.sent == 5
+
+
+def test_too_large_answer_is_refused() -> None:
+    block = 64 * 1024
+    stream = Trickle(1000, block, lambda index: None)
+    service = trickling_service(stream, Clock())
+
+    with pytest.raises(LookupUnavailableError):
+        ask_musicbrainz(service)
+
+    assert stream.sent == lookup.MAX_JSON_BYTES // block + 1, "stopped right past 1 MB"
+    assert stream.closed
+
+
+def test_announced_too_large_answer_is_not_read_at_all() -> None:
+    stream = Trickle(10, 10, lambda index: None)
+    service = trickling_service(
+        stream, Clock(), headers={"Content-Length": str(lookup.MAX_JSON_BYTES + 1)}
+    )
+
+    with pytest.raises(LookupUnavailableError):
+        ask_musicbrainz(service)
+
+    assert stream.sent == 0
+
+
+def test_covers_have_their_own_size_limit() -> None:
+    """Covers may be larger than JSON answers, up to MAX_COVER_BYTES."""
+    png = b"\x89PNG\r\n\x1a\n"
+    fits = png + b" " * (2 * lookup.MAX_JSON_BYTES)
+    too_large = png + b" " * lookup.MAX_COVER_BYTES
+
+    def service_for(content: bytes) -> LookupService:
+        def answer(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, content=content)
+
+        return LookupService(transport=httpx.MockTransport(answer), sleep=lambda _: None)
+
+    cover = service_for(fits).fetch_cover(cover_match())
+    assert cover is not None and len(cover.data) == len(fits)
+    with pytest.raises(LookupUnavailableError):
+        service_for(too_large).fetch_cover(cover_match())
+
+
+def test_deadline_covers_a_chain_of_redirects() -> None:
+    clock = Clock()
+    hosts: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        hosts.append(request.url.host)
+        clock.now += 20.0  # each hop is slow, but within the per-wait timeout
+        target = f"https://archive.org/download/{len(hosts)}.png"
+        return httpx.Response(307, headers={"Location": target})
+
+    service = LookupService(transport=httpx.MockTransport(answer), clock=clock)
+
+    with pytest.raises(LookupUnavailableError):
+        service.fetch_cover(cover_match())
+
+    assert hosts == ["coverartarchive.org", "archive.org"], "no third hop after 30 s"
+
+
+def test_cancel_in_the_middle_of_an_answer_drops_it_at_once() -> None:
+    cancel = threading.Event()
+
+    def before(index: int) -> None:
+        if index == 2:
+            cancel.set()  # switched off while the third block is on its way
+
+    stream = Trickle(1000, 10, before)
+    service = trickling_service(stream, Clock())
+
+    with pytest.raises(CancelledError):
+        ask_musicbrainz(service, cancel)
+
+    assert stream.sent == 3, "no block is read after the cancel"
+    assert stream.closed
 
 
 def test_redirect_is_followed_without_cancellation() -> None:

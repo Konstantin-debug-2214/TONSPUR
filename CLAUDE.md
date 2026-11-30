@@ -187,10 +187,27 @@ src/tonspur/
   Speicher-Hosts) ist erlaubt. Ein Event-Hook (`lookup._check_request`) prüft jede Anfrage
   samt Weiterleitung gegen `lookup.host_allowed` (nur HTTPS, nur diese Hosts) und gegen
   den Abbruch: Das Cancel-Event reist als Request-Extension mit, die httpx in jede
-  Weiterleitung übernimmt. Nach dem Abbruch startet eine laufende Suche keine weitere
-  Anfrage und folgt keiner Weiterleitung mehr; eine bereits laufende Anfrage endet
-  spätestens nach dem Zeitlimit (`REQUEST_TIMEOUT`), ihre Antwort wird verworfen. Ein
-  einziger `httpx.Client` je `LookupService`, kein Client pro Anfrage, kein Wächter-Thread. ffmpeg und ffprobe lesen nur Dateien
+  Weiterleitung übernimmt. Ein einziger `httpx.Client` je `LookupService`, kein Client
+  pro Anfrage, kein Thread. `_send` folgt Weiterleitungen selbst (Körper einer
+  Weiterleitung wird nicht gelesen, höchstens 5) und liest jede Antwort per Streaming
+  blockweise (`_read`). Garantierte Grenzen je Anfrage samt Weiterleitungen:
+  - **Abbruch:** danach keine neue Anfrage und keine Weiterleitung; eine eintreffende
+    Antwort wird nach dem nächsten Datenblock verworfen.
+  - **Gesamtdauer** `RESPONSE_DEADLINE` (30 s): geprüft vor jeder Anfrage bzw.
+    Weiterleitung und nach jedem Datenblock. Dazwischen liegt höchstens eine Wartephase
+    nach `REQUEST_TIMEOUT` (Verbindungsaufbau 5 s, Senden und jedes Warten auf Daten je
+    10 s); das httpx-Zeitlimit allein begrenzt nur Pausen ohne Daten, nicht die Dauer.
+  - **Größe:** `MAX_JSON_BYTES` (1 MB) für MusicBrainz und AcoustID, `MAX_COVER_BYTES`
+    (10 MB) für Cover, gezählt nach dem Entpacken; eine größere `Content-Length` wird
+    abgewiesen, bevor etwas gelesen wird.
+  - **Nicht abgedeckt:** das Warten auf die Kopfzeilen einer Antwort. Die liest httpcore
+    selbst; dort gilt nur das Zeitlimit je Wartephase, die Kopfzeilen sind auf 100 KB
+    begrenzt (httpcore). Ein Server, der sie tröpfchenweise schickt, könnte eine Anfrage
+    über 30 s hinaus verlängern; ohne Thread oder eigenen Netzwerk-Unterbau lässt sich
+    das mit httpx nicht verhindern. Abgemildert dadurch, dass nur die freigegebenen
+    Hosts erreichbar sind.
+  Überschreitungen gelten als „nicht erreichbar“ (`ResponseLimitError` →
+  `LookupUnavailableError`). ffmpeg und ffprobe lesen nur Dateien
   und Pipes (`ffmpeg.LOCAL_PROTOCOLS`, `-protocol_whitelist file,pipe` vor jeder
   Eingabe), damit eine als Audio getarnte Playlist nichts aus dem Netz lädt. Keine
   Telemetrie, keine Update-Prüfung, keine Konten. Gesendet werden nur Interpret/Titel bzw.
