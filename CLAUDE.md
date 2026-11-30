@@ -290,8 +290,10 @@ check, ruff format --check, mypy und pytest (ohne Online-Tests, wie lokal), GUI-
 `QT_QPA_PLATFORM=offscreen`. ffmpeg, ffprobe (gyan.dev-Build) und fpcalc kommen in
 derselben Version wie lokal nach `vendor/`, per SHA-256 geprüft und gecacht; beim
 Versionswechsel URL, Prüfsumme und Version im Workflow anpassen. `TONSPUR_REQUIRE_BINARIES=1`
-lässt den Lauf scheitern statt die ffmpeg- und fpcalc-Tests zu überspringen. Ergebnis
-und übersprungene Tests stehen als Annotation und in der Job-Zusammenfassung. Die
+lässt den Lauf scheitern statt die ffmpeg- und fpcalc-Tests zu überspringen. pytest läuft
+mit `-rfEs`; das Ergebnis, jede FAILED- und ERROR-Zeile (als `::error`) und jeder
+übersprungene Test stehen als Annotation und in der Job-Zusammenfassung, sichtbar ohne
+das Protokoll (`gh run view <id>` bzw. die Seite des Laufs). Die
 Action-Versionen sind fest angegeben und werden bewusst angehoben.
 
 ## Externe Binaries

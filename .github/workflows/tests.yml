@@ -94,13 +94,27 @@ jobs:
 
       - name: Pytest
         run: |
-          uv run pytest -rs 2>&1 | Tee-Object -FilePath pytest.log
+          # -rfEs: the short summary lists failed (FAILED), erroring (ERROR) and
+          # skipped (SKIPPED) tests, one line each.
+          uv run pytest -rfEs 2>&1 | Tee-Object -FilePath pytest.log
           $code = $LASTEXITCODE
-          # Result and skipped tests as annotations and in the job summary.
-          $result = (Select-String -Path pytest.log -Pattern '\d+ (passed|failed)' | Select-Object -Last 1).Line
-          $skipped = (Select-String -Path pytest.log -Pattern '^SKIPPED ').Line
-          Write-Output "::notice title=pytest::$($result.Trim('= '))"
-          foreach ($line in $skipped) { Write-Output "::notice title=pytest skipped::$line" }
-          "### pytest`n`n$result`n" | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-          $skipped | ForEach-Object { "- $_" } | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          # Result, failures and skips as annotations and in the job summary, so they
+          # show without opening the log.
+          function Escape($text) { $text -replace '%', '%25' -replace "`r", '%0D' -replace "`n", '%0A' }
+          $result = (Select-String -Path pytest.log -Pattern '\d+ (passed|failed|error)' | Select-Object -Last 1).Line
+          if (-not $result) { $result = "pytest ended with exit code $code, no result line" }
+          $result = $result.Trim('= ')
+          $failed = @(Select-String -Path pytest.log -Pattern '^(FAILED|ERROR) ' | ForEach-Object Line)
+          $skipped = @(Select-String -Path pytest.log -Pattern '^SKIPPED ' | ForEach-Object Line)
+          if ($code -eq 0) {
+            Write-Output "::notice title=pytest::$(Escape $result)"
+          } else {
+            Write-Output "::error title=pytest::$(Escape $result)"
+          }
+          foreach ($line in $failed) { Write-Output "::error title=pytest failed::$(Escape $line)" }
+          foreach ($line in $skipped) { Write-Output "::notice title=pytest skipped::$(Escape $line)" }
+          $summary = @("### pytest", "", $result, "")
+          if ($failed) { $summary += @("**Failed or errors**", "") + ($failed | ForEach-Object { "- ``$_``" }) + "" }
+          if ($skipped) { $summary += @("**Skipped**", "") + ($skipped | ForEach-Object { "- $_" }) }
+          $summary | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
           exit $code
