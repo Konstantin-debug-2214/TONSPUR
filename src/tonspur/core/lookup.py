@@ -124,8 +124,45 @@ def host_allowed(url: httpx.URL) -> bool:
     )
 
 
+def _is_image_host(host: str) -> bool:
+    return host == COVER_IMAGE_DOMAIN or host.endswith("." + COVER_IMAGE_DOMAIN)
+
+
+REDIRECT_TARGETS: dict[str, Callable[[str], bool]] = {
+    MUSICBRAINZ: lambda host: host == "musicbrainz.org",
+    COVER_ART_ARCHIVE: lambda host: host == "coverartarchive.org" or _is_image_host(host),
+}
+"""Where a redirect of each service may lead (HTTPS only). AcoustID is missing on
+purpose: its requests carry the API key in the body and follow no redirect at all."""
+
+_CONFIDENTIAL_HEADERS = {"authorization", "proxy-authorization", "cookie"}
+
+
+def redirect_allowed(service: str, url: httpx.URL) -> bool:
+    """Whether a redirect of ``service`` may lead to ``url``."""
+    targets = REDIRECT_TARGETS.get(service)
+    return targets is not None and url.scheme == "https" and targets(url.host)
+
+
+def _without_secrets(redirect: httpx.Request, previous: httpx.Request) -> httpx.Request:
+    """``redirect`` as it may be sent: on a change of host, never with a body or
+    confidential headers, whatever the status code asked for."""
+    if redirect.url.host == previous.url.host:
+        return redirect
+    headers = [
+        (name, value)
+        for name, value in redirect.headers.multi_items()
+        if name.lower() not in _CONFIDENTIAL_HEADERS | _UNENCODED_HEADERS | {"content-type"}
+    ]
+    return httpx.Request("GET", redirect.url, headers=headers, extensions=redirect.extensions)
+
+
 class HostNotAllowedError(httpx.RequestError):
     """A request (or a redirect) would have gone to a host that is not allowed."""
+
+
+class RedirectNotAllowedError(httpx.RequestError):
+    """A service redirected somewhere its requests may not go (see REDIRECT_TARGETS)."""
 
 
 class ResponseLimitError(httpx.RequestError):
@@ -672,7 +709,7 @@ class LookupService:
                 request = self._client.build_request(
                     method, url, params=params, data=data, extensions=extensions
                 )
-                response = self._send(request, cancel, max_bytes)
+                response = self._send(service, request, cancel, max_bytes)
             except (httpx.HTTPError, httpx.InvalidURL) as exc:
                 if cancel is not None and cancel.is_set():
                     raise CancelledError() from exc
@@ -700,15 +737,22 @@ class LookupService:
         raise AssertionError("unreachable")
 
     def _send(
-        self, request: httpx.Request, cancel: threading.Event | None, max_bytes: int
+        self,
+        service: str,
+        request: httpx.Request,
+        cancel: threading.Event | None,
+        max_bytes: int,
     ) -> httpx.Response:
         """Send ``request``, follow its redirects and read the answer in blocks.
 
-        Returns the final answer, fully read. Raises ResponseLimitError once
-        RESPONSE_DEADLINE has passed (checked before each request and after each block)
-        or the answer grows beyond ``max_bytes``, CancelledError once ``cancel`` is set
-        (the event hook checks it before each request, this loop after each block),
-        or another httpx error.
+        Returns the final answer, fully read. A redirect is only followed where
+        REDIRECT_TARGETS allows it for ``service`` (none for AcoustID), else
+        RedirectNotAllowedError; on a change of host it carries no body and no
+        confidential headers. Raises ResponseLimitError once RESPONSE_DEADLINE has
+        passed (checked before each request and after each block) or the answer grows
+        beyond ``max_bytes``, CancelledError once ``cancel`` is set (the event hook
+        checks it before each request, this loop after each block), or another httpx
+        error.
         """
         deadline = self._clock() + RESPONSE_DEADLINE
         for _ in range(_MAX_REDIRECTS + 1):
@@ -716,9 +760,17 @@ class LookupService:
                 raise ResponseLimitError(_too_slow(), request=request)
             response = self._client.send(request, stream=True)
             try:
-                if response.next_request is None:
+                redirect = response.next_request
+                if redirect is None:
                     return _read(response, cancel, max_bytes, deadline, self._clock)
-                request = response.next_request  # the body of a redirect is not read
+                # The body of a redirect is not read.
+                if not redirect_allowed(service, redirect.url):
+                    raise RedirectNotAllowedError(
+                        f"{service} may not redirect to {redirect.url.scheme}://"
+                        f"{redirect.url.host}",
+                        request=request,
+                    )
+                request = _without_secrets(redirect, request)
             finally:
                 response.close()
         raise httpx.TooManyRedirects("too many redirects", request=request)

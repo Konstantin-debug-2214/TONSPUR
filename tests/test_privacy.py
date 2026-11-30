@@ -135,6 +135,128 @@ def test_a_redirect_elsewhere_is_never_followed(target: str) -> None:
     assert sent == [f"{lookup.COVER_ART_URL}/release/{match.release_id}/front-500"]
 
 
+SECRET_KEY = "geheimer-schluessel-4711"
+
+
+def redirecting_service(target: str, hosts: list[str], bodies: list[bytes]) -> lookup.LookupService:
+    """Every first request is redirected to ``target`` (307, keeps method and body);
+    whatever follows is answered with an empty JSON object."""
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        hosts.append(request.url.host)
+        bodies.append(request.read())
+        if len(hosts) == 1:
+            return httpx.Response(307, headers={"Location": target})
+        return httpx.Response(200, json={})
+
+    return lookup.LookupService(transport=httpx.MockTransport(handle), sleep=lambda _: None)
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "https://musicbrainz.org/ws/2/recording",  # another allowed host
+        "https://api.acoustid.org/v2/lookup2",  # even the same host
+    ],
+)
+def test_acoustid_follows_no_redirect_and_the_key_stays_put(target: str) -> None:
+    hosts: list[str] = []
+    bodies: list[bytes] = []
+    service = redirecting_service(target, hosts, bodies)
+
+    with pytest.raises(LookupUnavailableError):
+        service._request(
+            lookup.ACOUSTID,
+            "POST",
+            lookup.ACOUSTID_URL,
+            None,
+            data={"client": SECRET_KEY, "fingerprint": "AQAA", "duration": "12"},
+        )
+
+    assert hosts == ["api.acoustid.org"], "the redirect was not followed"
+    assert SECRET_KEY.encode() in bodies[0], "the key went to AcoustID only"
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "https://archive.org/download/x.json",  # allowed for covers, not for MusicBrainz
+        "https://coverartarchive.org/release/x",  # the same
+        "http://musicbrainz.org/ws/2/recording",  # its own host, but without TLS
+    ],
+)
+def test_musicbrainz_redirects_only_to_itself(target: str) -> None:
+    hosts: list[str] = []
+    service = redirecting_service(target, hosts, [])
+
+    with pytest.raises(LookupUnavailableError):
+        service._request(lookup.MUSICBRAINZ, "GET", lookup.MUSICBRAINZ_URL, None)
+
+    assert hosts == ["musicbrainz.org"]
+
+
+def test_musicbrainz_redirect_within_musicbrainz_is_followed() -> None:
+    """The control for the test above."""
+    hosts: list[str] = []
+    service = redirecting_service("https://musicbrainz.org/ws/2/recording/", hosts, [])
+
+    response = service._request(lookup.MUSICBRAINZ, "GET", lookup.MUSICBRAINZ_URL, None)
+
+    assert response is not None and hosts == ["musicbrainz.org", "musicbrainz.org"]
+
+
+def test_cover_redirects_to_the_internet_archive_still_work() -> None:
+    """Cover Art Archive → archive.org → a storage host, as the real archive does."""
+    hosts: list[str] = []
+    image = b"\x89PNG\r\n\x1a\n" + b"cover" * 400
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        hosts.append(request.url.host)
+        if request.url.host == "coverartarchive.org":
+            return httpx.Response(307, headers={"Location": "https://archive.org/download/c"})
+        if request.url.host == "archive.org":
+            target = "https://ia800300.us.archive.org/1/items/c.png"
+            return httpx.Response(302, headers={"Location": target})
+        return httpx.Response(200, content=image)
+
+    service = lookup.LookupService(transport=httpx.MockTransport(handle), sleep=lambda _: None)
+    match = lookup.Match(
+        artist="A",
+        title="Lied",
+        album=None,
+        year=None,
+        recording_id="11111111-1111-4111-8111-111111111111",
+        score=100,
+        source=lookup.MatchSource.TEXT,
+        release_id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    )
+
+    cover = service.fetch_cover(match)
+
+    assert cover is not None and cover.data == image
+    assert hosts == ["coverartarchive.org", "archive.org", "ia800300.us.archive.org"]
+
+
+def test_a_change_of_host_never_carries_body_or_secrets() -> None:
+    """The safety net behind the lists: whatever a redirect asks for (307 and 308 keep
+    method and body), a request to another host goes without them."""
+    previous = httpx.Request("POST", lookup.ACOUSTID_URL, data={"client": SECRET_KEY})
+    headers = {
+        "Authorization": "Bearer x", "Cookie": "s=1", "Proxy-Authorization": "y",
+        "User-Agent": lookup.user_agent(), "Content-Type": "application/x-www-form-urlencoded",
+    }  # fmt: skip
+    elsewhere = httpx.Request(
+        "POST", "https://archive.org/x", headers=headers, data={"client": SECRET_KEY}
+    )
+    same_host = httpx.Request("POST", "https://api.acoustid.org/v2/other", data={"a": "b"})
+
+    sent = lookup._without_secrets(elsewhere, previous)
+
+    assert sent.method == "GET" and sent.read() == b""
+    assert {name.lower() for name in sent.headers} == {"user-agent", "host"}
+    assert lookup._without_secrets(same_host, previous) is same_host
+
+
 class LocalServer:
     """Counts the connections to a port on 127.0.0.1 and answers none of them."""
 

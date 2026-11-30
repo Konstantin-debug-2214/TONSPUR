@@ -190,7 +190,17 @@ src/tonspur/
   Weiterleitung übernimmt. Ein einziger `httpx.Client` je `LookupService`, kein Client
   pro Anfrage, kein Thread. `_send` folgt Weiterleitungen selbst (Körper einer
   Weiterleitung wird nicht gelesen, höchstens 5) und liest jede Antwort per Streaming
-  blockweise (`_read`). Garantierte Grenzen je Anfrage samt Weiterleitungen:
+  blockweise (`_read`).
+  **Weiterleitungen sind an den Dienst gebunden** (`REDIRECT_TARGETS`,
+  `redirect_allowed`), nicht nur an die globale Freigabeliste: MusicBrainz nur zu
+  `musicbrainz.org`, Cover Art Archive nur zu `coverartarchive.org` und `archive.org`
+  samt Unterdomains, immer nur HTTPS. AcoustID folgt keiner Weiterleitung, denn der
+  POST-Body trägt den API-Key; jede andere Weiterleitung gilt als „nicht erreichbar“
+  (`RedirectNotAllowedError`). Sicherheitsnetz `_without_secrets`: Bei jedem Hostwechsel
+  geht die Anfrage als GET ohne Body und ohne `Authorization`, `Proxy-Authorization` und
+  `Cookie` raus, auch wenn 307/308 Methode und Body behalten wollen. Ein neuer Dienst
+  bekommt einen eigenen Eintrag in `REDIRECT_TARGETS` (oder bewusst keinen).
+  Garantierte Grenzen je Anfrage samt Weiterleitungen:
   - **Abbruch:** danach keine neue Anfrage und keine Weiterleitung; eine eintreffende
     Antwort wird nach dem nächsten Datenblock verworfen.
   - **Gesamtdauer** `RESPONSE_DEADLINE` (30 s): geprüft vor jeder Anfrage bzw.
