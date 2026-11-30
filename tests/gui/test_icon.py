@@ -3,6 +3,7 @@
 import struct
 from pathlib import Path
 
+import pytest
 from PySide6.QtCore import QByteArray, QSize
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtWidgets import QApplication
@@ -64,35 +65,75 @@ def test_ico_holds_every_size(qapp: QApplication) -> None:
     assert not QImage.fromData(QByteArray(data), "ICO").isNull()
 
 
-def pictures(data: bytes) -> list[tuple[int, int, bytes | QImage]]:
-    """(width, bits, content) of every picture of an .ico: bitmaps as their bytes, the
-    compressed one as its decoded pixels. How a PNG is compressed differs between
-    machines (Qt's zlib picks its code by CPU features), the pixels do not."""
-    found: list[tuple[int, int, bytes | QImage]] = []
+PIXEL_TOLERANCE = 16
+"""Largest difference per colour channel (of 255) between the committed icon and the
+icon drawn on this machine. Neither the compressed bytes nor the anti-aliased edges are
+the same on every machine: Qt picks its compression and blending code by CPU features
+(GitHub's runners differ from run to run). A change of the drawing moves colours or
+shapes by far more than this."""
+
+
+def pixels(image: QImage) -> bytes:
+    return bytes(image.convertToFormat(QImage.Format.Format_ARGB32).constBits())
+
+
+def pictures(data: bytes) -> list[tuple[int, int, bytes]]:
+    """(width, bits, content) of every picture of an .ico: bitmaps as their bytes
+    (header, colours, mask), the compressed one as its decoded pixels."""
+    found = []
     for width, _, bits, size, offset in entries(data):
         picture = data[offset : offset + size]
         if picture.startswith(b"\x89PNG"):
-            decoded = QImage.fromData(QByteArray(picture))
-            found.append((width, bits, decoded.convertToFormat(QImage.Format.Format_ARGB32)))
-        else:
-            found.append((width, bits, picture))
+            picture = pixels(QImage.fromData(QByteArray(picture)))
+        found.append((width, bits, picture))
     return found
 
 
-def test_committed_files_are_the_drawn_icon(qapp: QApplication) -> None:
+def differences(committed: bytes, drawn: bytes) -> tuple[int, int]:
+    """Largest difference of one byte and the number of bytes that differ."""
+    assert len(committed) == len(drawn), "different sizes"
+    deltas = [abs(a - b) for a, b in zip(committed, drawn, strict=True) if a != b]
+    return max(deltas, default=0), len(deltas)
+
+
+def assert_same_icon(
+    committed: list[tuple[int, int, bytes]], drawn: list[tuple[int, int, bytes]]
+) -> None:
     hint = "run: uv run python -m tonspur.gui.icon packaging/tonspur.ico docs/icon.png"
-    assert pictures(ICO_FILE.read_bytes()) == pictures(ico_bytes()), hint
-    shown = QImage(str(PNG_FILE)).convertToFormat(QImage.Format.Format_ARGB32)
-    assert shown == icon_image(256), hint
+    assert [entry[:2] for entry in committed] == [entry[:2] for entry in drawn], hint
+    for (width, _, old), (_, _, new) in zip(committed, drawn, strict=True):
+        largest, count = differences(old, new)
+        assert largest <= PIXEL_TOLERANCE, (
+            f"{width} px: {count} values differ, by up to {largest} "
+            f"(allowed {PIXEL_TOLERANCE}); {hint}"
+        )
+
+
+def test_committed_files_are_the_drawn_icon(qapp: QApplication) -> None:
+    assert_same_icon(pictures(ICO_FILE.read_bytes()), pictures(ico_bytes()))
+    assert_same_icon(
+        [(256, 32, pixels(QImage(str(PNG_FILE))))], [(256, 32, pixels(icon_image(256)))]
+    )
 
 
 def test_icon_comparison_sees_a_changed_pixel(qapp: QApplication) -> None:
-    """The control: the comparison above is not blind."""
+    """The control: the comparison above is not blind, despite the tolerance."""
     data = bytearray(ico_bytes())
     _, _, _, _, offset = entries(bytes(data))[0]  # the 16 px bitmap
     data[offset + 40 + 4 * 8] ^= 0xFF  # one colour byte of one pixel
 
-    assert pictures(bytes(data)) != pictures(ico_bytes())
+    with pytest.raises(AssertionError, match="16 px: 1 values differ, by up to"):
+        assert_same_icon(pictures(bytes(data)), pictures(ico_bytes()))
+
+
+def test_icon_comparison_sees_a_changed_colour(qapp: QApplication) -> None:
+    """A different accent colour, as when the drawing changes, is far past the tolerance."""
+    original = icon_image(256)
+    recoloured = original.copy()
+    recoloured.fill(QColor("#E0400A"))  # a slightly different orange everywhere
+
+    with pytest.raises(AssertionError, match="256 px"):
+        assert_same_icon([(256, 32, pixels(recoloured))], [(256, 32, pixels(original))])
 
 
 def test_icon_command_writes_both_files(qapp: QApplication, tmp_path: Path) -> None:
