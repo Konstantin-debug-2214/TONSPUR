@@ -269,6 +269,18 @@ src/tonspur/
   `advance()` vergeht. Auf das warten, was das Fenster
   zeigt (`wait_until`), nicht auf den Zustand der Queue: die Signale kommen später an.
 
+## Tests auf GitHub
+
+`.github/workflows/tests.yml` läuft bei jedem Push und Pull Request auf `main` auf
+`windows-latest`: Python 3.13 und uv (Versionen fest), `uv sync --locked`, dann ruff
+check, ruff format --check, mypy und pytest (ohne Online-Tests, wie lokal), GUI-Tests mit
+`QT_QPA_PLATFORM=offscreen`. ffmpeg, ffprobe (gyan.dev-Build) und fpcalc kommen in
+derselben Version wie lokal nach `vendor/`, per SHA-256 geprüft und gecacht; beim
+Versionswechsel URL, Prüfsumme und Version im Workflow anpassen. `TONSPUR_REQUIRE_BINARIES=1`
+lässt den Lauf scheitern statt die ffmpeg- und fpcalc-Tests zu überspringen. Ergebnis
+und übersprungene Tests stehen als Annotation und in der Job-Zusammenfassung. Die
+Action-Versionen sind fest angegeben und werden bewusst angehoben.
+
 ## Externe Binaries
 
 `ffmpeg.exe`, `ffprobe.exe` und `fpcalc.exe` liegen lokal in `vendor/` und sind

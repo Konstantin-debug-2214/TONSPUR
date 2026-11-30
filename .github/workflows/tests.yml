@@ -1,0 +1,106 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Same binaries as in vendor/ locally; the hashes pin the exact downloads.
+  FFMPEG_VERSION: "9.0.2"
+  FFMPEG_URL: https://github.com/GyanD/codexffmpeg/releases/download/9.0.2/ffmpeg-9.0.2-essentials_build.7z
+  FFMPEG_SHA256: 4705843CCAAF54257C16AD90F3E952ECE33C17DF964ECF7BFDBB0F49C7171077
+  FPCALC_VERSION: "1.6.2"
+  FPCALC_URL: https://github.com/acoustid/chromaprint/releases/download/v1.6.2/chromaprint-fpcalc-1.6.2-windows-x86_64.zip
+  FPCALC_SHA256: B74369726676670AF3AB0EADFF45F960CF969FDF4A87A971BA37EAF8D530E874
+
+jobs:
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      QT_QPA_PLATFORM: offscreen  # GUI tests without a visible window
+      TONSPUR_REQUIRE_BINARIES: "1"  # missing ffmpeg/fpcalc fails instead of skipping
+      UV_PYTHON: "3.13"
+      UV_PYTHON_DOWNLOADS: never  # use the Python of setup-python
+      PYTHONUTF8: "1"
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.13"
+
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: "0.13.7"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Cache ffmpeg, ffprobe and fpcalc
+        id: binaries
+        uses: actions/cache@v6.1.0
+        with:
+          path: vendor
+          key: binaries-ffmpeg-${{ env.FFMPEG_VERSION }}-fpcalc-${{ env.FPCALC_VERSION }}
+
+      - name: Download ffmpeg, ffprobe and fpcalc
+        if: steps.binaries.outputs.cache-hit != 'true'
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $downloads = Join-Path $env:RUNNER_TEMP downloads
+          New-Item -ItemType Directory -Force $downloads, vendor | Out-Null
+          function Get-Verified($url, $sha256, $file) {
+            Invoke-WebRequest $url -OutFile $file
+            $hash = (Get-FileHash $file -Algorithm SHA256).Hash
+            if ($hash -ne $sha256) { throw "Checksum mismatch for ${url}: $hash" }
+          }
+          Get-Verified $env:FFMPEG_URL $env:FFMPEG_SHA256 "$downloads\ffmpeg.7z"
+          7z e "$downloads\ffmpeg.7z" "-o$downloads\ffmpeg" ffmpeg.exe ffprobe.exe -r -y | Out-Null
+          Copy-Item "$downloads\ffmpeg\ffmpeg.exe", "$downloads\ffmpeg\ffprobe.exe" vendor
+          Get-Verified $env:FPCALC_URL $env:FPCALC_SHA256 "$downloads\fpcalc.zip"
+          Expand-Archive "$downloads\fpcalc.zip" "$downloads\fpcalc"
+          Copy-Item "$downloads\fpcalc\*\fpcalc.exe" vendor
+
+      - name: Check the binaries
+        run: |
+          .\vendor\ffmpeg.exe -hide_banner -version | Select-Object -First 1
+          .\vendor\ffprobe.exe -hide_banner -version | Select-Object -First 1
+          .\vendor\fpcalc.exe -version
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Ruff
+        run: uv run ruff check .
+
+      - name: Ruff format
+        run: uv run ruff format --check .
+
+      - name: Mypy
+        run: uv run mypy
+
+      - name: Pytest
+        run: |
+          uv run pytest -rs 2>&1 | Tee-Object -FilePath pytest.log
+          $code = $LASTEXITCODE
+          # Result and skipped tests as annotations and in the job summary.
+          $result = (Select-String -Path pytest.log -Pattern '\d+ (passed|failed)' | Select-Object -Last 1).Line
+          $skipped = (Select-String -Path pytest.log -Pattern '^SKIPPED ').Line
+          Write-Output "::notice title=pytest::$($result.Trim('= '))"
+          foreach ($line in $skipped) { Write-Output "::notice title=pytest skipped::$line" }
+          "### pytest`n`n$result`n" | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          $skipped | ForEach-Object { "- $_" } | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          exit $code

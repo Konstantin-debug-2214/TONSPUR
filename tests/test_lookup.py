@@ -11,6 +11,7 @@ from urllib.parse import parse_qs
 import httpx
 import pytest
 
+from binaries import REQUIRE_BINARIES_ENV, binaries_required
 from tonspur import cli
 from tonspur.core import lookup
 from tonspur.core.convert import convert
@@ -867,6 +868,8 @@ def test_fpcalc_fingerprints_a_file(make_audio: Callable[..., Path]) -> None:
     try:
         find_binary("fpcalc")
     except FfmpegNotFoundError:
+        if binaries_required():
+            pytest.fail(f"fpcalc nicht gefunden, aber {REQUIRE_BINARIES_ENV}=1 verlangt es")
         pytest.skip("fpcalc nicht gefunden (vendor/ oder PATH)")
     source = make_audio("Ton Ü 東京.mp3", duration=12.0)
 

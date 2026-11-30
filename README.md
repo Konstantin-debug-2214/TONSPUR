@@ -1,5 +1,7 @@
 # TONSPUR TS · 1
 
+[![Tests](https://github.com/Konstantin-debug-2214/TONSPUR/actions/workflows/tests.yml/badge.svg)](https://github.com/Konstantin-debug-2214/TONSPUR/actions/workflows/tests.yml)
+
 Tonspur is a Windows 11 desktop app that converts audio files between MP3, M4A, OGG, WAV
 and FLAC and extracts the audio from videos, entirely on your own computer.
 

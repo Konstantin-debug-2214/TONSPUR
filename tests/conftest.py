@@ -7,6 +7,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from binaries import REQUIRE_BINARIES_ENV, binaries_required
 from tonspur.core import lookup
 from tonspur.core.errors import FfmpegNotFoundError
 from tonspur.core.ffmpeg import find_binary
@@ -34,6 +35,10 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
                 item.add_marker(skip_online)
 
     if not _ffmpeg_available():
+        if binaries_required():
+            raise pytest.UsageError(
+                f"ffmpeg/ffprobe nicht gefunden, aber {REQUIRE_BINARIES_ENV}=1 verlangt sie"
+            )
         skip_ffmpeg = pytest.mark.skip(reason="ffmpeg/ffprobe nicht gefunden (vendor/ oder PATH)")
         for item in items:
             if "ffmpeg" in item.keywords:
