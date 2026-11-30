@@ -20,16 +20,7 @@ from tonspur.core.metadata import Tags
 from tonspur.gui import theme
 from tonspur.gui.session import FileMetadata, LookupState
 from tonspur.gui.theme import Text
-from tonspur.gui.widgets import (
-    Badge,
-    ElidedLabel,
-    Icon,
-    Label,
-    PillButton,
-    Switch,
-    draw_icon,
-    set_tone,
-)
+from tonspur.gui.widgets import Badge, ElidedLabel, Icon, Label, PillButton, draw_icon, set_tone
 
 WAV_HINT = "WAV: Cover wird nicht gespeichert"
 NO_COVER = "Kein Cover"
@@ -40,13 +31,8 @@ STATUS_TEXTS = {
     LookupState.FOUND: "automatisch gefunden über MusicBrainz",
     LookupState.NOT_FOUND: "Kein sicherer Treffer bei MusicBrainz, Metadaten aus der Quelldatei",
     LookupState.UNAVAILABLE: UNAVAILABLE_NOTICE.rstrip("."),
-    LookupState.OFF: "Online-Suche ausgeschaltet",
+    LookupState.OFF: "Online-Suche ausgeschaltet – in der Fußzeile einschalten",
 }
-ONLINE_SEARCH = "Online-Suche"
-ONLINE_TIP = (
-    "Sucht Tags und Cover bei MusicBrainz, AcoustID und im Cover Art Archive.\n"
-    "Aus: Tonspur verbindet sich nicht mit dem Internet."
-)
 _STATUS_TONES = {LookupState.FOUND: "ok", LookupState.UNAVAILABLE: "accent"}
 
 _LEFT_WIDTH = 294  # cover, its texts and the WAV hint
@@ -139,7 +125,6 @@ class MetadataTab(QWidget):
     tagsEdited = Signal(object)  # noqa: N815 (Tags)
     replaceCoverRequested = Signal()  # noqa: N815
     searchRequested = Signal()  # noqa: N815
-    onlineSearchToggled = Signal(bool)  # noqa: N815
 
     def __init__(self) -> None:
         super().__init__()
@@ -205,24 +190,12 @@ class MetadataTab(QWidget):
         self.search_button = PillButton("Erneut suchen", PillButton.Kind.ACTION, Icon.REFRESH)
         self.search_button.clicked.connect(self.searchRequested)
 
-        # Applies to every file, so it stays usable while no file is selected.
-        self._online = True
-        self.online_switch = Switch()
-        self.online_switch.setChecked(True)
-        self.online_switch.toggled.connect(self._on_online_toggled)
-        self.online_label = Label(ONLINE_SEARCH, Text.BODY)
-        for widget in (self.online_switch, self.online_label):
-            widget.setToolTip(ONLINE_TIP)
-        online = QHBoxLayout()
-        online.setSpacing(8)
-        online.addWidget(self.online_switch, 0, Qt.AlignmentFlag.AlignVCenter)
-        online.addWidget(self.online_label, 0, Qt.AlignmentFlag.AlignVCenter)
+        # The switch itself sits in the footer of the window (docs/design.md).
+        self._online = False
 
         status_row = QHBoxLayout()
         status_row.setSpacing(12)
         status_row.addWidget(self.status, 1)
-        status_row.addLayout(online)
-        status_row.addSpacing(4)
         status_row.addWidget(self.search_button, 0, Qt.AlignmentFlag.AlignVCenter)
 
         right = QVBoxLayout()
@@ -242,20 +215,13 @@ class MetadataTab(QWidget):
         self.show_metadata(None)
 
     def set_online_search(self, on: bool) -> None:
-        """Show the state of the online search without reporting it as a change."""
+        """Show whether the online search is on: off, "Erneut suchen" is locked and the
+        status line says how to switch it on."""
         self._online = on
-        self.online_switch.blockSignals(True)
-        self.online_switch.setChecked(on)
-        self.online_switch.blockSignals(False)
         self.show_metadata(self._entry)
 
     def online_search(self) -> bool:
         return self._online
-
-    def _on_online_toggled(self, on: bool) -> None:
-        self._online = on
-        self.show_metadata(self._entry)
-        self.onlineSearchToggled.emit(on)
 
     def tags(self) -> Tags:
         return Tags(**{name: edit.text() for name, edit in self.fields.items()})

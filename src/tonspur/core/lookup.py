@@ -54,6 +54,11 @@ MUSICBRAINZ_URL = "https://musicbrainz.org/ws/2/recording"
 ACOUSTID_URL = "https://api.acoustid.org/v2/lookup"
 COVER_ART_URL = "https://coverartarchive.org"
 
+ALLOWED_HOSTS = frozenset({"musicbrainz.org", "api.acoustid.org", "coverartarchive.org"})
+COVER_IMAGE_DOMAIN = "archive.org"
+"""The Cover Art Archive keeps its images at the Internet Archive and redirects there
+(archive.org, then a storage host such as ia800300.us.archive.org)."""
+
 COVER_SIZE = 500
 """Edge length in pixels of the thumbnail requested from the Cover Art Archive."""
 
@@ -92,6 +97,27 @@ _MBID_PATTERN = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 
 def user_agent() -> str:
     return f"Tonspur/{version('tonspur')} ( {REPO_URL} )"
+
+
+def host_allowed(url: httpx.URL) -> bool:
+    """Whether Tonspur may send a request to ``url``: HTTPS to MusicBrainz, AcoustID or
+    the Cover Art Archive, or to the Internet Archive where its images live."""
+    host = url.host
+    return url.scheme == "https" and (
+        host in ALLOWED_HOSTS
+        or host == COVER_IMAGE_DOMAIN
+        or host.endswith("." + COVER_IMAGE_DOMAIN)
+    )
+
+
+class HostNotAllowedError(httpx.RequestError):
+    """A request (or a redirect) would have gone to a host that is not allowed."""
+
+
+def _check_host(request: httpx.Request) -> None:
+    """Event hook: runs before every request, redirects included."""
+    if not host_allowed(request.url):
+        raise HostNotAllowedError(f"host not allowed: {request.url.host}", request=request)
 
 
 def acoustid_key() -> str | None:
@@ -411,7 +437,8 @@ class LookupService:
             transport=transport,
             headers={"User-Agent": user_agent(), "Accept": "application/json"},
             timeout=REQUEST_TIMEOUT,
-            follow_redirects=True,
+            follow_redirects=True,  # covers: see COVER_IMAGE_DOMAIN
+            event_hooks={"request": [_check_host]},  # nothing goes anywhere else
         )
         self._limiters = {
             MUSICBRAINZ: RateLimiter(MUSICBRAINZ_INTERVAL, clock=clock, sleep=sleep),

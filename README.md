@@ -15,28 +15,34 @@ MP3, M4A, OGG, WAV and FLAC, entirely on your own computer.
 - **Normalize** loudness to −14 LUFS (EBU R128) without touching the dynamics.
 - **Tape-style tempo** from 0.50× to 2.00×; pitch changes along with it.
 - **Remove vocals** by centre-channel cancellation (stereo files only).
-- **Tags and cover art** are carried over from the source, can be edited, or looked up
-  online (MusicBrainz, Cover Art Archive, and AcoustID with your own API key).
+- **Tags and cover art** are carried over from the source and can be edited. An optional
+  online search (off by default) looks them up at MusicBrainz and the Cover Art Archive,
+  and at AcoustID with your own API key.
 - **Per-file settings:** every row in the queue has its own format and options.
-- **Command line:** everything the interface can do also works with `tonspur`.
-- **Private by design:** all processing happens on your computer, and one switch turns
-  the online search off.
+- **Command line:** `tonspur` offers every processing function: converting, trimming,
+  tempo, vocal removal, normalization, tags, cover art and the online search. Preview,
+  playback and managing the queue are only in the interface.
+- **Private by default:** all processing happens on your computer, and nothing goes
+  online unless you switch the online search on.
 
 ## Privacy
 
 - All audio processing runs locally. Your files are never uploaded.
-- Tonspur works fully offline. Converting, trimming, previewing and editing tags never
+- Tonspur works fully offline: converting, trimming, previewing and editing tags never
   need a connection.
-- The online search for tags and cover art is optional. It sends only artist and title,
-  or the file name without its folder when there is no title tag, to MusicBrainz, and
-  asks the Cover Art Archive for the cover of the match. With your own AcoustID key it
-  also sends an acoustic fingerprint and the duration to AcoustID. It never sends the
-  audio file. As with any web request, these services see your IP address.
-- With the **Online-Suche** switch off (tab „Metadaten & Cover“), Tonspur never connects
-  to the internet. The setting is remembered. The command line only goes online when you
-  ask for it with `--lookup` or `tonspur lookup`.
-- No accounts, no telemetry, no update checks. MusicBrainz, AcoustID and the Cover Art
-  Archive are the only services Tonspur talks to; automated tests make sure of it.
+- The online search is optional and **off by default**. You switch it on with
+  **ONLINE-SUCHE** in the footer of the window; the setting is remembered.
+- Switched on, it sends only artist and title to MusicBrainz, or the file name without
+  its folder when the file has no title tag, and asks the Cover Art Archive for the
+  cover of the match (the archive serves its images from archive.org, the Internet
+  Archive). With your own AcoustID key it also sends an acoustic fingerprint and the
+  duration to AcoustID. It never sends the audio file. As with any web request, these
+  services see your IP address.
+- With the online search off, Tonspur never connects to the internet. The command line
+  only goes online when you ask for it with `--lookup` or `tonspur lookup`.
+- No accounts, no telemetry, no update checks. Automated tests block the network and
+  check that nothing connects while the search is off, that requests go only to the
+  services above, and that ffmpeg reads local files only.
 
 ## Download
 
@@ -65,8 +71,8 @@ From an empty repository to an installable version 1.0.0 took about four days. T
 ## Architecture
 
 All logic lives in `core`: plain Python that drives ffmpeg, with no Qt at all. The command
-line and the PySide6 interface are two thin layers on top of it, so everything the GUI
-can do is scriptable too. A lint rule keeps Qt out of `core` and the CLI. Long operations
+line and the PySide6 interface are two thin layers on top of it, so every processing
+function is scriptable too. A lint rule keeps Qt out of `core` and the CLI. Long operations
 run in worker threads, report progress through callbacks and can be cancelled at any time.
 
 ```mermaid
@@ -155,12 +161,21 @@ the installation; the same files are in [`packaging/licenses/`](packaging/licens
 
 Tonspur ist eine Desktop-App für Windows 11, die Audio aus Videos extrahiert und zwischen
 MP3, M4A, OGG, WAV und FLAC konvertiert, mit Vorschau, Schnitt, Normalisierung,
-Tempo-Effekt, Gesangsentfernung sowie Tags und Cover. Alle Verarbeitung läuft lokal,
-Dateien werden nie hochgeladen, und Tonspur funktioniert vollständig offline. Die
-optionale Online-Suche sendet nur Interpret und Titel bzw. den Dateinamen (mit
-AcoustID-Key zusätzlich einen akustischen Fingerabdruck), nie die Audiodatei; mit dem
-Schalter „Online-Suche“ aus verbindet sich Tonspur nie mit dem Internet. Keine Konten,
-keine Telemetrie. Den Installer gibt es auf der
+Tempo-Effekt, Gesangsentfernung sowie Tags und Cover.
+
+**Datenschutz:** Alle Audio-Verarbeitung läuft lokal, Dateien werden nie hochgeladen, und
+Tonspur funktioniert vollständig offline. Die Online-Suche nach Tags und Covern ist
+optional und standardmäßig ausgeschaltet; eingeschaltet wird sie mit dem Schalter
+„ONLINE-SUCHE“ in der Fußzeile. Eingeschaltet sendet sie nur Interpret und Titel bzw. den
+Dateinamen an MusicBrainz (mit AcoustID-Key zusätzlich einen akustischen Fingerabdruck an
+AcoustID) und holt das Cover vom Cover Art Archive; die Audiodatei sendet sie nie. Mit
+ausgeschalteter Online-Suche verbindet sich Tonspur nie mit dem Internet. Keine Konten,
+keine Telemetrie, keine Update-Prüfung.
+
+Die Kommandozeile `tonspur` bietet alle Verarbeitungsfunktionen (Konvertieren, Schneiden,
+Tempo, Gesangsentfernung, Normalisierung, Tags, Cover, Online-Suche); Vorschau,
+Wiedergabe und Warteschlangenverwaltung gibt es nur in der Oberfläche. Den Installer gibt
+es auf der
 [Releases-Seite](https://github.com/Konstantin-debug-2214/TONSPUR/releases), er braucht
 keine Administratorrechte. Oberfläche und Kommandozeile sind auf Deutsch, der
 Projektbericht steht in [`docs/projektbericht.md`](docs/projektbericht.md).

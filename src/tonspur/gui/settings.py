@@ -87,8 +87,9 @@ def save_out_dir(settings: QSettings, out_dir: Path | None) -> None:
 
 
 def load_online_search(settings: QSettings) -> bool:
-    """Whether the online search is on; on unless the user switched it off."""
-    return _stored_bool(settings, _ONLINE_SEARCH, True)
+    """Whether the online search is on; off until the user switches it on
+    (privacy by default, also on the first start with empty settings)."""
+    return _stored_bool(settings, _ONLINE_SEARCH, False)
 
 
 def save_online_search(settings: QSettings, on: bool) -> None:

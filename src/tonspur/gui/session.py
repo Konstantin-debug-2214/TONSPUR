@@ -138,7 +138,7 @@ class Session(QObject):
     _waveformLoaded = Signal(int, object)  # noqa: N815 (job id, Waveform or None)
     _previewRendered = Signal(int, object, object)  # noqa: N815 (request, key, result)
 
-    def __init__(self, *, max_workers: int | None = None, online_search: bool = True) -> None:
+    def __init__(self, *, max_workers: int | None = None, online_search: bool = False) -> None:
         super().__init__()
         self._online_search = online_search
         self.options = ExportOptions()

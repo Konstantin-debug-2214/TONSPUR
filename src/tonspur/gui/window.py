@@ -57,7 +57,7 @@ from tonspur.gui.settings import (
 from tonspur.gui.shell import move_to_trash, reveal_in_folder
 from tonspur.gui.theme import Text
 from tonspur.gui.waveform_view import LOADING, UNAVAILABLE, Timeline, WaveformView
-from tonspur.gui.widgets import Label, PillButton, RoundButton, Separator
+from tonspur.gui.widgets import Label, PillButton, RoundButton, Separator, Switch
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +85,15 @@ def set_caption_color(window: QWidget, value: str) -> bool:
         return False
     return bool(result == 0)
 
+
+LOCAL_NOTE = "LOKALE VERARBEITUNG · KEIN UPLOAD"
+ONLINE_SEARCH = "ONLINE-SUCHE"
+ONLINE_TIP = (
+    "Sucht Tags und Cover bei MusicBrainz, AcoustID und im Cover Art Archive.\n"
+    "Aus: Tonspur verbindet sich nicht mit dem Internet."
+)
+_ONLINE_GAP = 24  # between the footer note and the switch
+_SWITCH_LABEL_GAP = 10
 
 TARGET_NEXT_TO_SOURCE = "ZIEL: NEBEN ORIGINAL"
 CHOOSE_TARGET_ACTION = "Ordner wählen …"
@@ -239,7 +248,6 @@ class MainWindow(QMainWindow):
         self.metadata_tab.replaceCoverRequested.connect(self._choose_cover)
         self.metadata_tab.searchRequested.connect(self._search_again)
         self.metadata_tab.set_online_search(self.session.online_search)
-        self.metadata_tab.onlineSearchToggled.connect(self.set_online_search)
         self.tabs = QStackedWidget()
         self.tabs.addWidget(self.export_tab)
         self.tabs.addWidget(self.metadata_tab)
@@ -269,7 +277,16 @@ class MainWindow(QMainWindow):
     def _build_footer(self) -> QWidget:
         footer = QWidget()
         footer.setFixedHeight(theme.FOOTER_HEIGHT)
-        self.local_note = Label("LOKAL · KEIN UPLOAD", Text.HEADING, "muted")
+        self.local_note = Label(LOCAL_NOTE, Text.HEADING, "muted")
+
+        # Off by default: without it, Tonspur opens no network connection at all.
+        self.online_switch = Switch()
+        self.online_switch.setChecked(self.session.online_search)
+        self.online_switch.toggled.connect(self.set_online_search)
+        self.online_label = Label(ONLINE_SEARCH, Text.HEADING, "muted")
+        for widget in (self.online_switch, self.online_label):
+            widget.setToolTip(ONLINE_TIP)
+
         self.main_button = PillButton(files_text(0), PillButton.Kind.MAIN)
         self.main_button.clicked.connect(self._on_main_button)
 
@@ -290,6 +307,12 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(theme.MARGIN, 0, theme.MARGIN, 0)
         layout.setSpacing(14)
         layout.addWidget(self.local_note)
+        layout.addSpacing(_ONLINE_GAP - layout.spacing())
+        online = QHBoxLayout()
+        online.setSpacing(_SWITCH_LABEL_GAP)
+        online.addWidget(self.online_switch, 0, Qt.AlignmentFlag.AlignVCenter)
+        online.addWidget(self.online_label)
+        layout.addLayout(online)
         layout.addStretch(1)
         layout.addWidget(self.target_button)
         layout.addWidget(self.main_button)
@@ -622,10 +645,12 @@ class MainWindow(QMainWindow):
             self.session.edit_tags(self._selected, self.metadata_tab.tags())
 
     def set_online_search(self, on: bool) -> None:
-        """Switch the online search on or off and remember it."""
+        """Switch the online search on or off and remember it. Switched on, the files
+        that have not been searched yet are searched now."""
         self.session.set_online_search(on)
-        if self.metadata_tab.online_search() != on:
-            self.metadata_tab.set_online_search(on)
+        self.metadata_tab.set_online_search(on)
+        if self.online_switch.isChecked() != on:
+            self.online_switch.setChecked(on)  # reports back here, which changes nothing
         if self._settings is not None:
             save_online_search(self._settings, on)
 

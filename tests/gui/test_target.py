@@ -10,7 +10,7 @@ from PySide6.QtGui import QContextMenuEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog, QLabel, QWidgetAction
 from shiboken6 import isValid
-from support import FakeLookup, layout_problems, wait_until
+from support import FakeLookup, footer_problems, layout_problems, wait_until
 
 from tonspur.core.formats import AudioFormat
 from tonspur.core.jobs import ExportSettings, JobSnapshot, JobState
@@ -119,7 +119,7 @@ def test_long_folder_name_fits_into_the_footer(window: MainWindow, tmp_path: Pat
 
     assert window.target_button.text().endswith("…")
     assert window.target_button.geometry().right() < window.main_button.geometry().left()
-    assert window.local_note.geometry().right() < window.target_button.geometry().left()
+    assert footer_problems(window) == [], "note, switch, pill and button side by side"
     assert layout_problems(window) == []
 
 

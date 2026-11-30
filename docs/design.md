@@ -66,9 +66,12 @@ wie Aufdrucke auf einem Gerät.
      Darunter die Zeitleiste. Darunter die Reiter „EXPORT“ und „METADATEN & COVER“ (Mono,
      der aktive Reiter `ink` mit 2 px Unterstrich in `accent`). Der Reiterinhalt hat eine
      feste Höhe, damit beim Umschalten nichts springt.
-3. **Fußzeile** (64 px, Trennlinie oben): links „LOKAL · KEIN UPLOAD“, rechts der
-   Hauptknopf „n Dateien konvertieren“ (`accent`, Pillenform), links daneben die
-   Zielordner-Pille.
+3. **Fußzeile** (64 px, Trennlinie oben): links „LOKALE VERARBEITUNG · KEIN UPLOAD“
+   (Mono wie die Überschriften, `muted`), 24 px rechts daneben der Schalter
+   „ONLINE-SUCHE“ (siehe „Online-Suche“), rechts der Hauptknopf „n Dateien konvertieren“
+   (`accent`, Pillenform), links daneben die Zielordner-Pille. Auch bei 1200 px Breite,
+   150 % Skalierung, langem Zielordner und zweistelliger Dateianzahl überlappt nichts;
+   zwischen zwei Elementen bleiben mindestens 8 px.
 
 ## Wellenform, Wiedergabe und Zeitleiste
 
@@ -147,23 +150,30 @@ bleibt, die neue bekommt wie immer „ (1)“.
 - Rechts die Felder Interpret, Titel, Album, Jahr (2 × 2), mit Unterstrich statt Rahmen.
   Darunter „✓ automatisch gefunden über MusicBrainz“ in `ok`, bei fehlender Verbindung
   stattdessen „MusicBrainz nicht erreichbar, Metadaten aus der Quelldatei übernommen“.
-  Rechts daneben der Schalter „Online-Suche“ (Schalter wie im Reiter „Export“, Text
-  `BODY`, ohne Unterzeile; der Tooltip nennt MusicBrainz, AcoustID und Cover Art Archive)
-  und ganz rechts der Knopf „Erneut suchen“. Die Statuszeile bleibt zweizeilig; der
-  längste Text bricht neben Schalter und Knopf in zwei Zeilen um.
+  Rechts daneben der Knopf „Erneut suchen“. Die Statuszeile ist zweizeilig, damit
+  nichts springt; der längste Text bricht neben dem Knopf in zwei Zeilen um. Einen
+  eigenen Schalter für die Online-Suche hat der Reiter nicht.
 
-### Online-Suche
+## Online-Suche
 
-- Der Schalter gilt für alle Dateien, nicht für die gewählte Zeile, und bleibt auch ohne
-  gewählte Datei bedienbar. Standard: an; gemerkt per `QSettings`.
+- Schalter in der Fußzeile, rechts neben „LOKALE VERARBEITUNG · KEIN UPLOAD“: derselbe
+  Schalter wie im Reiter „Export“, daneben (10 px) die Beschriftung „ONLINE-SUCHE“ in Mono
+  wie der Fußzeilentext (10,5 px, `muted`). Der Tooltip nennt MusicBrainz, AcoustID und
+  Cover Art Archive und sagt, dass Tonspur sich ausgeschaltet nicht mit dem Internet
+  verbindet.
+- Der Schalter gilt für alle Dateien, nicht für die gewählte Zeile, und ist auch ohne
+  Datei bedienbar. **Standard: aus** (Privacy by Default), auch beim ersten Start; gemerkt
+  per `QSettings`.
 - **Aus:** keine automatische Suche nach dem Hinzufügen, „Erneut suchen“ gesperrt, eine
-  laufende Suche hört vor ihrer nächsten Anfrage auf. Die Statuszeile zeigt bei jeder
-  Datei „Online-Suche ausgeschaltet“ (`muted`), auch wenn früher etwas gefunden wurde;
-  gefundene Tags und Cover bleiben. Tonspur öffnet dann keine einzige Netzwerkverbindung.
-- **Wieder an:** Dateien, die wegen des Schalters nicht gesucht wurden, werden jetzt
-  gesucht; bei den übrigen erscheint wieder ihr letzter Stand.
-- Gewählt wurde dieser Platz statt des Info-Felds, weil die Suche hier wirkt und ihr
-  Ergebnis hier steht; im Info-Feld wäre der Schalter versteckt.
+  laufende Suche hört vor ihrer nächsten Anfrage auf. Die Statuszeile im Reiter
+  „Metadaten & Cover“ zeigt bei jeder Datei „Online-Suche ausgeschaltet – in der Fußzeile
+  einschalten“ (`muted`), auch wenn früher etwas gefunden wurde; gefundene Tags und Cover
+  bleiben. Tonspur öffnet dann keine einzige Netzwerkverbindung.
+- **An:** Dateien, die noch keine Suche hatten, werden jetzt gesucht, neue Dateien gleich
+  nach dem Hinzufügen; bei den übrigen erscheint wieder ihr letzter Stand.
+- Screenshots: `metadaten@…` mit eingeschaltetem, `leer@…` und `metadaten-suche-aus@…`
+  mit ausgeschaltetem Schalter (Letzteres mit langem Zielordner als breitester Fall der
+  Fußzeile).
 
 ## Zielordner
 

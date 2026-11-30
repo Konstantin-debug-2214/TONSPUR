@@ -30,6 +30,22 @@ _CANCEL_POLL_INTERVAL = 0.1
 # Number of stderr lines quoted in error messages.
 _ERROR_TAIL_LINES = 5
 
+LOCAL_PROTOCOLS = ("-protocol_whitelist", "file,pipe")
+"""Every input of ffmpeg and ffprobe may only be read from a file or a pipe. ffmpeg
+detects the format by content, not by extension: without this, a file that is really
+a playlist could make it fetch URLs from the network."""
+
+
+def _local_inputs(args: Sequence[str | Path]) -> list[str]:
+    """``args`` with LOCAL_PROTOCOLS in front of every input (``-i``)."""
+    command: list[str] = []
+    for arg in args:
+        if str(arg) == "-i":
+            command.extend(LOCAL_PROTOCOLS)
+        command.append(str(arg))
+    return command
+
+
 if sys.platform == "win32":
     # Keep ffmpeg from opening a console window when started from the GUI.
     CREATIONFLAGS = subprocess.CREATE_NO_WINDOW
@@ -228,7 +244,7 @@ def run_ffmpeg(
         "-progress",
         "pipe:1",
         "-y",
-        *(str(arg) for arg in args),
+        *_local_inputs(args),
     ]
     logger.debug("Running %s", command)
 
@@ -331,7 +347,7 @@ def pipe_ffmpeg(
         "-nostats",
         "-loglevel",
         loglevel,
-        *(str(arg) for arg in args),
+        *_local_inputs(args),
     ]
     logger.debug("Running %s", command)
     try:
@@ -397,7 +413,13 @@ def run_ffprobe(args: Sequence[str | Path], *, timeout: float = 60.0) -> str:
 
     Raises FfmpegError if ffprobe fails or does not finish within ``timeout`` seconds.
     """
-    command = [str(find_binary("ffprobe")), "-hide_banner", *(str(arg) for arg in args)]
+    # ffprobe takes a single input without -i; the option applies to it.
+    command = [
+        str(find_binary("ffprobe")),
+        "-hide_banner",
+        *LOCAL_PROTOCOLS,
+        *(str(arg) for arg in args),
+    ]
     logger.debug("Running %s", command)
     try:
         result = subprocess.run(

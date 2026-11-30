@@ -51,7 +51,8 @@ def fake_lookup(monkeypatch: pytest.MonkeyPatch) -> FakeLookup:
 
 @pytest.fixture
 def window(qapp: QApplication, fake_lookup: FakeLookup) -> Iterator[MainWindow]:
-    main_window = MainWindow(Session(max_workers=2))
+    """The main window with the (faked) online search switched on."""
+    main_window = MainWindow(Session(max_workers=2, online_search=True))
     main_window.show()
     qapp.processEvents()
     yield main_window

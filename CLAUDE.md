@@ -2,7 +2,8 @@
 
 Windows-11-Desktop-App (Python, PySide6) zum Extrahieren von Audio aus Videos und
 zum Konvertieren zwischen MP3, WAV, FLAC, M4A und OGG. Läuft rein lokal; Netzwerk
-nur für die Metadaten- und Cover-Suche (MusicBrainz, AcoustID, Cover Art Archive).
+nur für die optionale, standardmäßig ausgeschaltete Metadaten- und Cover-Suche
+(MusicBrainz, AcoustID, Cover Art Archive).
 
 ## Befehle
 
@@ -40,8 +41,11 @@ src/tonspur/
   Regel TID251; freigegeben ist Qt nur in `src/tonspur/gui/` und `tests/gui/`.
 - Abhängigkeiten zeigen nur nach innen: `gui → core`, `cli → core`, nie umgekehrt.
 - `gui` enthält keine Audio-Logik, sondern ruft öffentliche Funktionen aus `core` auf.
-- Alles, was die GUI kann, muss auch über die CLI gehen. Die CLI (bzw. `tonspur.core`)
-  ist die spätere Schnittstelle zu ProjectForge.
+- Die CLI bietet alle Verarbeitungsfunktionen (Konvertieren, Schneiden, Tempo,
+  Gesangsentfernung, Normalisierung, Tags, Cover, Online-Suche); Vorschau, Wiedergabe und
+  Warteschlangenverwaltung gibt es nur in der GUI. Jede neue Verarbeitungsfunktion muss
+  auch über die CLI gehen; reine Bedienfunktionen der Oberfläche nicht. Die CLI (bzw.
+  `tonspur.core`) ist die spätere Schnittstelle zu ProjectForge.
 - Lange Operationen (Konvertieren, Messen, Online-Suche, Wellenform berechnen) laufen nie
   im GUI-Thread. `core` meldet Fortschritt über Callbacks; die GUI übersetzt sie in
   Qt-Signale.
@@ -73,7 +77,7 @@ src/tonspur/
 | `session.py` | Bindeglied zu `core`: `JobQueue`, je Datei Metadaten, Schnitt und Wellenform, Online-Suche, Rendern der Vorschau; Ergebnisse der Worker-Threads kommen als Qt-Signale im GUI-Thread an |
 | `waveform_view.py` | Wellenform mit zwei ziehbaren Schnittmarken, Wiedergabelinie und Zeitanzeige, Zeitleiste darunter |
 | `player.py` | spielt die PCM-Vorschau über QtMultimedia (`QAudioSink`) ab und meldet die Position in Sekunden der Quelldatei |
-| `settings.py` | zuletzt gewählte Export-Einstellungen (Format, Qualität, Normalisieren, Gesang entfernen, Tempo) über `QSettings` merken und beim Start wiederherstellen (erster Start: MP3/320) |
+| `settings.py` | zuletzt gewählte Export-Einstellungen (Format, Qualität, Normalisieren, Gesang entfernen, Tempo), Zielordner und Schalter „Online-Suche“ über `QSettings` merken und beim Start wiederherstellen (erster Start: MP3/320, Online-Suche aus) |
 | `queue_panel.py`, `file_panel.py`, `export_tab.py`, `metadata_tab.py` | die übrigen Bereiche des Fensters |
 | `shell.py` | Übergabe an die Windows-Shell: fertige Datei im Explorer zeigen (`explorer /select,`), Datei in den Papierkorb verschieben |
 | `icon.py` | das gezeichnete App-Icon für Fenster und Taskleiste; schreibt es auch als `.ico` und PNG |
@@ -101,10 +105,15 @@ src/tonspur/
   `accent` statt ✓; Tooltip und Zeilenmenü nennen die Hinweise im Wortlaut, der
   Gesamtstatus bleibt FERTIG. Job-Ids werden nicht
   wiederverwendet; späte Meldungen zu entfernten Zeilen verwirft die Session.
-- Schalter „Online-Suche“ im Reiter „Metadaten & Cover“ (`Session.set_online_search`,
-  gemerkt per `QSettings`, Standard an). Aus öffnet die GUI keine Netzwerkverbindung:
-  `Session._start_search` ist der einzige Weg ins Netz und prüft den Schalter, der Status
-  ist dann `LookupState.OFF`. Die GUI-Konvertierung sucht nie online.
+- Schalter „ONLINE-SUCHE“ in der Fußzeile (`MainWindow.online_switch`,
+  `MainWindow.set_online_search`, gemerkt per `QSettings`). **Standard aus**, auch für
+  `Session()` und beim ersten Start mit leeren Einstellungen (Privacy by Default). Aus
+  öffnet die GUI keine Netzwerkverbindung: `Session._start_search` ist der einzige Weg
+  ins Netz und prüft den Schalter, der Status ist dann `LookupState.OFF`; der Reiter
+  „Metadaten & Cover“ sperrt „Erneut suchen“ und hat keinen eigenen Schalter.
+  Eingeschaltet werden die Dateien gesucht, die noch keine Suche hatten. Die
+  GUI-Konvertierung sucht nie online. Die GUI-Test-Fixture `window` schaltet die
+  (gefälschte) Suche ein.
 - „Gesang entfernen“ wirkt nur auf Stereodateien; bei anderen zeigt der Reiter „Export“
   zusätzlich eine Hinweis-Pille (siehe Fachliche Regeln, Gesangsentfernung).
 - Die Vorschau wird erst beim Abspielen gerendert und bleibt gültig, solange Datei, Schnitt,
@@ -172,12 +181,18 @@ src/tonspur/
   (Front, 500 px). Alle Anfragen laufen über den gemeinsamen `default_service()`, damit
   das Limit auch bei parallelen Jobs gilt.
 - **Datenschutz:** Audio wird nur lokal verarbeitet, nie hochgeladen. Netzwerk nur in
-  `core/lookup.py` (httpx) und nur zu MusicBrainz, AcoustID und Cover Art Archive; keine
+  `core/lookup.py` (httpx) und nur zu MusicBrainz, AcoustID und Cover Art Archive; dessen
+  Bilder liegen beim Internet Archive, die Weiterleitung nach `archive.org` (und dessen
+  Speicher-Hosts) ist erlaubt. Ein Event-Hook prüft jede Anfrage samt Weiterleitung gegen
+  `lookup.host_allowed` (nur HTTPS, nur diese Hosts). ffmpeg und ffprobe lesen nur Dateien
+  und Pipes (`ffmpeg.LOCAL_PROTOCOLS`, `-protocol_whitelist file,pipe` vor jeder
+  Eingabe), damit eine als Audio getarnte Playlist nichts aus dem Netz lädt. Keine
   Telemetrie, keine Update-Prüfung, keine Konten. Gesendet werden nur Interpret/Titel bzw.
   der Dateiname ohne Ordner, mit AcoustID-Key Fingerabdruck und Dauer. Die CLI geht nur
   mit `--lookup` bzw. `tonspur lookup` ins Netz. `tests/test_privacy.py` und
   `tests/gui/test_online_switch.py` sichern das mit einer Netzwerksperre
-  (`tests/network_guard.py`) ab; jede neue Verbindung braucht eine Rückfrage.
+  (`tests/network_guard.py`) bzw. einem lokalen Server ab; jede neue Verbindung braucht
+  eine Rückfrage.
 - **AcoustID:** braucht einen API-Key und `fpcalc`, das wie ffmpeg mitgeliefert wird. Der
   Key kommt aus der Umgebungsvariable `TONSPUR_ACOUSTID_KEY` (später zusätzlich aus der
   Benutzerkonfiguration), nie ins Repo, nie in Logs, Ausgaben oder URLs (er steht nur im

@@ -99,7 +99,8 @@ def test_empty_window_fits_the_minimum_size(window: MainWindow) -> None:
     assert layout_problems(window) == []
 
     assert (window.wordmark.text(), window.model.text()) == ("TONSPUR", "TS · 1")
-    assert window.local_note.text() == "LOKAL · KEIN UPLOAD"
+    assert window.local_note.text() == "LOKALE VERARBEITUNG · KEIN UPLOAD"
+    assert window.online_label.text() == "ONLINE-SUCHE"
     assert window.main_button.text() == "0 Dateien konvertieren"
     assert not window.main_button.isEnabled()
     assert window.queue_panel.heading.count.text() == "0"
@@ -858,6 +859,7 @@ def test_screenshots_show_nothing_cut_off(tmp_path: Path, scale: str) -> None:
         "leer",
         "export",
         "metadaten",
+        "metadaten-suche-aus",
         "export-wav-tempo",
         "info",
         "ausschnitt",

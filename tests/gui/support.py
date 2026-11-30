@@ -181,3 +181,31 @@ def layout_problems(window: QWidget) -> list[str]:
             elif widget.fontMetrics().horizontalAdvance(widget.text()) > room.width():
                 problems.append(f"{name}: text does not fit")
     return problems
+
+
+FOOTER_GAP = 8
+"""Least room between two neighbours in the footer."""
+
+
+def footer_problems(window: Any) -> list[str]:
+    """Everything in the footer of the MainWindow ``window`` that overlaps or touches its
+    neighbour: note, switch, its label, target pill and main button, left to right."""
+    parts = {
+        "note": window.local_note,
+        "switch": window.online_switch,
+        "switch label": window.online_label,
+        "target": window.target_button,
+        "main button": window.main_button,
+    }
+    problems = []
+    names = list(parts)
+    for left, right in zip(names, names[1:], strict=False):
+        end = parts[left].geometry().right()
+        start = parts[right].geometry().left()
+        if start - end - 1 < FOOTER_GAP:
+            problems.append(f"footer: {left} ends at {end}, {right} starts at {start}")
+    for name, widget in parts.items():
+        text = widget.text() if isinstance(widget, QLabel) else None
+        if text is not None and widget.fontMetrics().horizontalAdvance(text) > widget.width():
+            problems.append(f"footer: {name} is cut off")
+    return problems

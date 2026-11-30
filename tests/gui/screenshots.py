@@ -19,7 +19,14 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QBuffer, QIODevice, QPoint, QPointF, QRect, QRectF, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QImage, QPainter  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
-from support import FakeLookup, FakeSink, drag, layout_problems, wait_until  # noqa: E402
+from support import (  # noqa: E402
+    FakeLookup,
+    FakeSink,
+    drag,
+    footer_problems,
+    layout_problems,
+    wait_until,
+)
 
 from tonspur.core import lookup  # noqa: E402
 from tonspur.core.ffmpeg import find_binary  # noqa: E402
@@ -100,7 +107,7 @@ def render(out_dir: Path) -> dict[str, dict[str, object]]:
             for _ in range(5):  # a list that grew takes a few rounds to settle
                 app.processEvents()
             pixmap = window.grab()
-            problems = layout_problems(window)
+            problems = layout_problems(window) + footer_problems(window)
             if popup is not None:
                 corner = popup.pos() - window.mapToGlobal(QPoint(0, 0))
                 inside = window.rect().contains(QRect(corner, popup.size()))
@@ -119,8 +126,9 @@ def render(out_dir: Path) -> dict[str, dict[str, object]]:
         def searched(job_id: int) -> bool:
             return session.metadata(job_id).lookup in (LookupState.FOUND, LookupState.NOT_FOUND)
 
-        shoot("leer")
+        shoot("leer")  # as on the first start: the online search is off
 
+        window.online_switch.click()  # on, for the found tags and covers of the mockup
         first, second, third = make_demo_media(Path(folder))
         # As in the mockup: the first file is done, two are still to be converted.
         # It becomes a WAV, which cannot carry the cover that was found: a notice.
@@ -162,6 +170,16 @@ def render(out_dir: Path) -> dict[str, dict[str, object]]:
         session.search_again(third_id)
         wait_until(lambda: session.metadata(third_id).lookup is LookupState.UNAVAILABLE)
         shoot("metadaten-wav-offline")
+
+        # Off: nothing is searched, the status line points to the footer. The footer at
+        # its widest, with a long target folder: nothing overlaps.
+        window.online_switch.click()
+        long_folder = Path(folder) / "Konvertiert für die lange Autofahrt am Wochenende"
+        long_folder.mkdir()
+        window.set_target_folder(long_folder)
+        shoot("metadaten-suche-aus")
+        window.set_target_folder(None)
+        window.online_switch.click()
 
         window.tab_bar.setCurrentIndex(0)
         window.info_button.click()
