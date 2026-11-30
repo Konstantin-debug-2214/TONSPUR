@@ -2,7 +2,8 @@
 
 Stand: 14.11.2026 · Version 1.0.0
 
-Tonspur TS · 1 ist eine Windows-11-App, die komplett offline Audio aus Videos extrahiert und zwischen MP3, M4A, OGG, WAV und FLAC konvertiert. Gebaut wurde sie in gut 4 Tagen statt der vorab geschätzten 24 Personentage. Der Code entstand mit Claude Code; Planung, Anforderungen, Design, Entscheidungen, Abnahme und Praxistests lagen beim Projektverantwortlichen.
+Tonspur TS · 1 ist eine Windows-11-App, die Audiodateien zwischen MP3, M4A, OGG, WAV und FLAC umwandelt und den Ton aus Videos extrahiert – vollständig offline. Optional kann eine Online-Suche Cover und Metadaten ergänzen; sie ist standardmäßig ausgeschaltet.
+Gebaut wurde sie in gut 4 Tagen statt der vorab geschätzten 24 Personentage. Der Code entstand mit Claude Code; Planung, Anforderungen, Design, Entscheidungen, Abnahme und Praxistests lagen beim Projektverantwortlichen.
 
 ## Ergebnis
 

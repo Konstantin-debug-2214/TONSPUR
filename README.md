@@ -1,14 +1,15 @@
 # TONSPUR TS · 1
 
-Tonspur is a Windows 11 desktop app that extracts audio from videos and converts between
-MP3, M4A, OGG, WAV and FLAC, entirely on your own computer.
+Tonspur is a Windows 11 desktop app that converts audio files between MP3, M4A, OGG, WAV
+and FLAC and extracts the audio from videos, entirely on your own computer.
 
 ![Tonspur with three files in the queue and the export settings of the selected one](docs/screenshots/export@1.5x.png)
 
 ## Features
 
-- **Convert** audio and video files to MP3, M4A, OGG (128, 192 or 320 kbit/s), WAV or
-  FLAC, several at once. Existing files are never overwritten.
+- **Convert** audio files between MP3, M4A, OGG (128, 192 or 320 kbit/s), WAV and FLAC,
+  several at once. Existing files are never overwritten.
+- **Extract** the audio from videos into any of these formats.
 - **Preview** with a waveform: you hear the file exactly as it will be exported.
 - **Trim** with two markers, and turn any part into a clip of its own; several clips per
   file are possible.
@@ -159,9 +160,9 @@ the installation; the same files are in [`packaging/licenses/`](packaging/licens
 
 ## Deutsch
 
-Tonspur ist eine Desktop-App für Windows 11, die Audio aus Videos extrahiert und zwischen
-MP3, M4A, OGG, WAV und FLAC konvertiert, mit Vorschau, Schnitt, Normalisierung,
-Tempo-Effekt, Gesangsentfernung sowie Tags und Cover.
+Tonspur ist eine Desktop-App für Windows 11, die Audiodateien zwischen MP3, M4A, OGG,
+WAV und FLAC umwandelt und den Ton aus Videos extrahiert, mit Vorschau, Schnitt,
+Normalisierung, Tempo-Effekt, Gesangsentfernung sowie Tags und Cover.
 
 **Datenschutz:** Alle Audio-Verarbeitung läuft lokal, Dateien werden nie hochgeladen, und
 Tonspur funktioniert vollständig offline. Die Online-Suche nach Tags und Covern ist
