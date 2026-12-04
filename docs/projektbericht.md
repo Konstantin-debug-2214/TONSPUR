@@ -64,12 +64,14 @@ Das Projekt lief in acht Phasen mit vier Meilensteinen. Leitregel: erst die gesa
 
 ## Ausblick
 
-- 1.0.x: Fehler aus der Alltagsnutzung beheben.
-- 1.1.0: englische Oberfläche, Sprache nach Windows-Systemsprache und umschaltbar.
-- Später: kleineres Paket mit „shared“-ffmpeg-Build, Anbindung an eine Projektplattform, Ideen für TS 2.
-- macOS-Version
-- Neuer Reiter: Equalizer 
-- Export mit Statusanzeigen, Größenvorschau, Quellqualität,     Warnung beim Hochrechnen und A/B-Vergleich
-- Onboarding-Overlay und Dunkle Edition
-- Sammlungen: Album- und Playlist-Export, Tags für mehrere Dateien
-- ...
+Ohne Versionen und ohne feste Reihenfolge:
+
+- Fehler aus der Alltagsnutzung beheben.
+- Englische Oberfläche, Sprache nach Windows-Systemsprache und umschaltbar.
+- Später weitere Ideen:
+  - macOS-Version
+  - Klangwerkzeuge wie ein Equalizer als eigener Reiter
+  - Sammlungen: Album- und Playlist-Export, Tags für mehrere Dateien
+  - Export mit Statusanzeigen, Größenvorschau, Quellqualität, Warnung beim Hochrechnen und A/B-Vergleich
+  - Onboarding-Overlay und dunkle Edition
+  - kleineres Paket mit „shared“-ffmpeg-Build, Anbindung an eine Projektplattform

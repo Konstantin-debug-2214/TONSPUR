@@ -90,6 +90,22 @@ flowchart LR
 The rules behind this are in [`CLAUDE.md`](CLAUDE.md), the visual design in
 [`docs/design.md`](docs/design.md).
 
+## Roadmap
+
+TONSPUR is actively developed. These are directions I'm exploring – in no particular order and without dates:
+
+- English interface
+- macOS version
+- Sound tools such as an equalizer
+- Exporting albums and playlists
+- A dark edition
+
+Ideas and suggestions are welcome – feel free to open an issue.
+
+## A one-person project
+
+TONSPUR is built and maintained by one person in their spare time. Replies to issues and new releases may take a while – thank you for your patience. Bug reports are always welcome and take priority over new features.
+
 ## Development
 
 You need Windows 11, [uv](https://docs.astral.sh/uv/) and `ffmpeg.exe`, `ffprobe.exe`
@@ -187,3 +203,5 @@ es auf der
 [Releases-Seite](https://github.com/Konstantin-debug-2214/TONSPUR/releases), er braucht
 keine Administratorrechte. Oberfläche und Kommandozeile sind auf Deutsch, der
 Projektbericht steht in [`docs/projektbericht.md`](docs/projektbericht.md).
+
+Tonspur wird aktiv weiterentwickelt. Geplant sind unter anderem eine englische Oberfläche, eine macOS-Version, Klangwerkzeuge wie ein Equalizer, Album- und Playlist-Export sowie eine dunkle Edition – ohne feste Reihenfolge und ohne Termine. Tonspur entsteht in der Freizeit und wird von einer Person betreut. Antworten auf Issues und neue Versionen können daher etwas dauern – danke für die Geduld.

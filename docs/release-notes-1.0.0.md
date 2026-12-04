@@ -14,7 +14,7 @@ Tonspur ist eine Desktop-App für Windows 11, die Audiodateien zwischen MP3, M4A
 
 ## Datenschutz
 
-Die Online-Suche ist optional und **standardmäßig ausgeschaltet**; eingeschaltet wird sie mit dem Schalter „ONLINE-SUCHE“ in der Fußzeile. Eingeschaltet sendet sie nur Interpret und Titel bzw. den Dateinamen (mit AcoustID-Key zusätzlich einen akustischen Fingerabdruck), nie die Audiodatei. Ausgeschaltet verbindet sich Tonspur nie mit dem Internet. Keine Konten, keine Telemetrie, keine Update-Prüfung.
+Die Online-Suche ist optional und **standardmäßig ausgeschaltet**; eingeschaltet wird sie mit dem Schalter „ONLINE-SUCHE“ in der Fußzeile. Eingeschaltet sendet sie nur Interpret und Titel bzw. den Dateinamen (mit AcoustID-Key zusätzlich einen akustischen Fingerabdruck), nie die Audiodatei. Ausgeschaltet stellt die Oberfläche keine Verbindung zum Internet her; die Kommandozeile geht nur online, wenn --lookup oder tonspur lookup ausdrücklich aufgerufen wird. Keine Konten, keine Telemetrie, keine Update-Prüfung.
 
 ## Installation
 
