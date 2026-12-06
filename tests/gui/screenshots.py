@@ -95,6 +95,8 @@ def render(out_dir: Path) -> dict[str, dict[str, object]]:
     assert isinstance(app, QApplication)
     prepare(app)
     language = i18n.language()
+    # The language is chosen; without the variable the settings field shows no hint on it.
+    os.environ.pop(i18n.LANG_ENV, None)
     scale = app.devicePixelRatio()
     suffix = f"@{scale:g}x"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -111,6 +113,7 @@ def render(out_dir: Path) -> dict[str, dict[str, object]]:
 
     with tempfile.TemporaryDirectory(prefix="tonspur-screenshots-") as folder:
         window = MainWindow(Session(max_workers=2))
+        window.settings_popup.set_choice(language)  # as if chosen in the settings
         window.show()
         session = window.session
 
@@ -198,7 +201,9 @@ def render(out_dir: Path) -> dict[str, dict[str, object]]:
         window.online_switch.click()
 
         window.tab_bar.setCurrentIndex(0)
-        window.info_button.click()
+        window.settings_button.click()
+        shoot("einstellungen")
+        window.info_button.click()  # closes the settings field
         shoot("info")
 
         # While playing, with both markers at the edges: the line has just left the

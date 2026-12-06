@@ -46,9 +46,13 @@ wie Aufdrucke auf einem Gerät.
 
 1. **Kopfzeile** (60 px, Trennlinie unten): links „TONSPUR“ (Mono fett, 24 px) und
    „TS · 1“ (Mono, 13 px, `muted`). „TS · 1“ ist eine Modellbezeichnung, keine
-   Versionsnummer. Rechts ein runder Knopf „i“ (30 px). Ein Klick öffnet ein kleines Feld
-   mit „TONSPUR TS · 1“ und der Versionsnummer. Solange es offen ist, ist der Knopf
-   `accent` gefüllt.
+   Versionsnummer. Rechts zwei runde Knöpfe gleicher Größe (30 px) und gleichen Stils,
+   8 px Abstand: links ⚙ (Zahnrad, einfarbig `ink`), rechts „i“. ⚙ öffnet das Feld
+   „Einstellungen“ (siehe dort), „i“ ein kleines Feld mit „TONSPUR TS · 1“, der
+   Versionsnummer und der Lizenz („Freie Software unter der GPL-3.0 oder später“). Beide
+   Felder hängen rechtsbündig unter den Knöpfen; solange eines offen ist, ist sein Knopf
+   `accent` gefüllt (Symbol weiß). Es ist immer nur eines offen, ein Klick daneben
+   schließt es.
 2. **Hauptbereich** in zwei Spalten, Rand und Abstand je 28 px:
    - Links (248 px): Zeile mit „WARTESCHLANGE“ und der Dateianzahl als Pille (weiß,
      Rand `line`, Zahl `accent` und fett), rechts in derselben Zeile die Statuspille.
@@ -266,6 +270,27 @@ Jede Zeile hat ein Menü; ein Rechtsklick wählt die Zeile nicht aus.
 
 Der Zustand steht immer als Text neben der Farbe, nie nur als Farbe. Bei einem Fehler
 wird auch die betroffene Zeile der Warteschlange markiert.
+
+## Einstellungen
+
+Das Feld hinter ⚙ hat den Stil des Info-Felds (weiß, Rand `line`, kleiner Eckenradius).
+Vorerst eine Einstellung:
+
+- **SPRACHE** (Überschrift wie „FORMAT“): drei Pillen wie die Formatpillen, „SYSTEM“,
+  „DEUTSCH“, „ENGLISH“; die gewählte ist `accent` gefüllt. Sprachnamen stehen immer in
+  ihrer eigenen Sprache, nur „SYSTEM“ wird übersetzt. Standard ist SYSTEM: die Sprache
+  von Windows (Deutsch, sonst Englisch). Die Wahl wird gemerkt.
+- Ein Klick wechselt die Sprache sofort, ohne Neustart: alle Texte, Tooltips, Menüs,
+  Qt-Standarddialoge und auch Fehler und Hinweise fertiger Zeilen. Laufende
+  Konvertierungen laufen weiter. Das Feld bleibt offen und zeigt sich in der neuen
+  Sprache.
+- Ist `TONSPUR_LANG` gesetzt, hat die Variable Vorrang: Unter den Pillen steht klein in
+  `accent` „TONSPUR_LANG=de ist gesetzt und hat Vorrang.“, umbrochen auf die Breite der
+  Pillen. Die Wahl wird trotzdem gespeichert.
+- Die Kommandozeile kennt die Einstellung nicht; sie folgt `TONSPUR_LANG` und Windows.
+- Beide Sprachen passen bei 1200 px Breite und 100 % wie 150 % Skalierung ohne
+  Überlappung; die Screenshots liegen in `docs/screenshots/de/` und `en/`
+  (`einstellungen@…`).
 
 ## Bedienelemente allgemein
 

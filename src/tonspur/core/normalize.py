@@ -21,7 +21,7 @@ from pathlib import Path
 
 from tonspur.core.errors import FfmpegError
 from tonspur.core.ffmpeg import ProgressCallback, run_ffmpeg
-from tonspur.core.i18n import _, decimal
+from tonspur.core.i18n import Message, Number
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +79,7 @@ def parse_measurement(stderr: str) -> LoudnessMeasurement:
     """Read loudnorm's JSON block from ffmpeg's stderr."""
     blocks = re.findall(r"\{[^{}]*\"input_i\"[^{}]*\}", stderr)
     if not blocks:
-        raise FfmpegError(_("Lautheitsmessung lieferte kein Ergebnis."), stderr=stderr)
+        raise FfmpegError(Message("Lautheitsmessung lieferte kein Ergebnis."), stderr=stderr)
     try:
         values = json.loads(blocks[-1])
         return LoudnessMeasurement(
@@ -90,7 +90,7 @@ def parse_measurement(stderr: str) -> LoudnessMeasurement:
             offset=float(values["target_offset"]),
         )
     except (KeyError, ValueError, TypeError) as exc:
-        raise FfmpegError(_("Lautheitsmessung ist unlesbar."), stderr=stderr) from exc
+        raise FfmpegError(Message("Lautheitsmessung ist unlesbar."), stderr=stderr) from exc
 
 
 def plan_gain(measurement: LoudnessMeasurement) -> GainPlan:
@@ -110,31 +110,33 @@ def plan_gain(measurement: LoudnessMeasurement) -> GainPlan:
     )
 
 
-def silence_notice(name: str) -> str:
+def silence_notice(name: str) -> Message:
     """Hint for a signal that is too quiet to be normalised."""
-    return _(
+    return Message(
         "{name} ist nach der Bearbeitung zu leise zum Normalisieren, "
-        "die Lautstärke bleibt unverändert."
-    ).format(name=name)
-
-
-def limit_notice(name: str, plan: GainPlan) -> str:
-    """Hint for a peak-limited gain."""
-    if plan.gain_db > 0:
-        text = _(
-            "{name} wurde nur auf {lufs} LUFS angehoben statt {target} LUFS, sonst würde es "
-            "übersteuern (Spitzen über {peak} dBTP)."
-        )
-    else:
-        text = _(
-            "{name} wurde nur auf {lufs} LUFS eingestellt statt {target} LUFS, sonst würde es "
-            "übersteuern (Spitzen über {peak} dBTP)."
-        )
-    return text.format(
+        "die Lautstärke bleibt unverändert.",
         name=name,
-        lufs=decimal(plan.resulting_lufs, 1),
-        target=decimal(TARGET_LUFS, 1),
-        peak=decimal(TARGET_TRUE_PEAK, 1),
+    )
+
+
+def limit_notice(name: str, plan: GainPlan) -> Message:
+    """Hint for a peak-limited gain."""
+    values = {
+        "name": name,
+        "lufs": Number(plan.resulting_lufs, 1),
+        "target": Number(TARGET_LUFS, 1),
+        "peak": Number(TARGET_TRUE_PEAK, 1),
+    }
+    if plan.gain_db > 0:
+        return Message(
+            "{name} wurde nur auf {lufs} LUFS angehoben statt {target} LUFS, sonst würde es "
+            "übersteuern (Spitzen über {peak} dBTP).",
+            **values,
+        )
+    return Message(
+        "{name} wurde nur auf {lufs} LUFS eingestellt statt {target} LUFS, sonst würde es "
+        "übersteuern (Spitzen über {peak} dBTP).",
+        **values,
     )
 
 

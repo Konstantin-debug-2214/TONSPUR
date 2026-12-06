@@ -419,7 +419,7 @@ def test_peaks_limit_the_gain_without_compression(make_audio: Callable[..., Path
     assert after.integrated < TARGET_LUFS - 2
     # The notice names the loudness that was actually reached.
     (notice,) = result.notices
-    match = re.search(r"nur auf (−?\d+,\d) LUFS angehoben", notice)
+    match = re.search(r"nur auf (−?\d+,\d) LUFS angehoben", str(notice))
     assert match, notice
     reached = float(match.group(1).replace("−", "-").replace(",", "."))
     assert reached == pytest.approx(after.integrated, abs=0.3)

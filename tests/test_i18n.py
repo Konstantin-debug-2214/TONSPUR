@@ -9,11 +9,12 @@ from pathlib import Path
 
 import pytest
 
+import i18n_catalog
 from i18n_catalog import ROOT, SOURCE, extract, german_only_words, untranslated, words
 from tonspur.core import i18n
 from tonspur.core.convert import clip_stem, vocal_removal_notice
-from tonspur.core.errors import CancelledError
-from tonspur.core.i18n import _, decimal, ngettext
+from tonspur.core.errors import CancelledError, ConversionError
+from tonspur.core.i18n import Message, Number, _, decimal, ngettext
 from tonspur.core.jobs import QueuePhase, QueueStatus
 
 TRANSLATIONS = [language for language in i18n.available_languages() if language != "de"]
@@ -107,7 +108,7 @@ def _docstrings_and_marked(tree: ast.AST) -> set[int]:
             skipped.add(id(node.value))  # a docstring
         elif isinstance(node, ast.Call):
             func = node.func
-            marked = isinstance(func, ast.Name) and func.id in ("_", "N_", "ngettext", "pgettext")
+            marked = isinstance(func, ast.Name) and func.id in i18n_catalog.MARKERS
             logged = (
                 isinstance(func, ast.Attribute)
                 and isinstance(func.value, ast.Name)
@@ -246,6 +247,66 @@ def test_status_and_notices_in_english() -> None:
     )
 
 
+# --- Texts translated when they are shown --------------------------------------------------
+
+
+def test_message_follows_the_language_it_is_shown_in() -> None:
+    """Errors and notices are kept (in a job, an exception) and shown later, maybe after
+    the language of the window changed: they are translated when shown."""
+    notice = vocal_removal_notice("Lied.wav", 1)
+    error = CancelledError()
+
+    assert str(notice) == "Mono: Gesang entfernen nicht möglich, Lied.wav ohne Effekt konvertiert."
+    assert str(error) == "Abgebrochen."
+    i18n.set_language("en")
+    assert str(notice) == "Mono: vocals cannot be removed, Lied.wav converted without the effect."
+    assert str(error) == "Cancelled."
+    assert f"{notice}" == str(notice)
+
+
+def test_message_fields_follow_the_language_too() -> None:
+    inner = Message("{name} enthält keine Tonspur.", name="Lied.wav")
+    wrapped = Message("Unerwarteter Fehler bei {name}: {error}", name="x", error=CancelledError())
+    number = Message(
+        "Das Tempo muss zwischen {low}× und {high}× liegen.",
+        low=Number(0.5, 2),
+        high=Number(2.0, 2),
+    )
+    kept = Message.of(ConversionError(inner))
+
+    i18n.set_language("en")
+
+    assert str(kept) == str(inner) == "Lied.wav has no audio track."
+    assert "Cancelled." in str(wrapped)
+    assert "0.50×" in str(number) and "2.00×" in str(number)
+    i18n.set_language("de")
+    assert str(kept) == "Lied.wav enthält keine Tonspur."
+    assert "0,50×" in str(number)
+
+
+def test_message_compares_like_its_text() -> None:
+    message = Message("{name} enthält keine Tonspur.", name="Lied.wav")
+
+    assert message == "Lied.wav enthält keine Tonspur."
+    assert ("Lied.wav enthält keine Tonspur.",) == (message,)  # noqa: SIM300 (str first)
+    assert "keine Tonspur" in message
+    assert Message.of(message) is message
+    assert Message.of(ValueError("roh")) == "roh"
+    tail = message + " [mp3] Invalid data"
+    assert str(tail) == "Lied.wav enthält keine Tonspur. [mp3] Invalid data"
+    i18n.set_language("en")
+    assert str(tail) == "Lied.wav has no audio track. [mp3] Invalid data"
+
+
+def test_kept_errors_and_notices_are_messages() -> None:
+    """Every text a job keeps is translated when shown, not when it was made."""
+    from tonspur.core.jobs import JobSnapshot
+
+    hints = JobSnapshot.__annotations__
+    assert "Message" in str(hints["error"]) and "Message" in str(hints["notices"])
+    assert isinstance(Message("x"), Message)
+
+
 # --- Choosing the language ---------------------------------------------------------------
 
 
@@ -280,6 +341,32 @@ def test_environment_variable_overrides_the_system(
     monkeypatch.setenv(i18n.LANG_ENV, value)
 
     assert i18n.setup() == expected
+
+
+@pytest.mark.parametrize(
+    ("environment", "preferred", "found", "expected"),
+    [
+        ("en", "de", "de", "en"),  # TONSPUR_LANG first
+        (None, "en", "de", "en"),  # then the choice in the settings of the GUI
+        (None, None, "de", "de"),  # then the language of Windows
+        (None, "xx", "de", "de"),  # an unknown choice counts as none
+        (None, None, "fr", "en"),  # Windows without a catalogue: English
+    ],
+)
+def test_order_of_the_language_choice(
+    system: list[str | None],
+    monkeypatch: pytest.MonkeyPatch,
+    environment: str | None,
+    preferred: str | None,
+    found: str,
+    expected: str,
+) -> None:
+    system[0] = found
+    if environment is not None:
+        monkeypatch.setenv(i18n.LANG_ENV, environment)
+
+    assert i18n.requested_language(preferred) == expected
+    assert i18n.environment_language() == environment
 
 
 def test_unknown_environment_value_falls_back_to_the_system(

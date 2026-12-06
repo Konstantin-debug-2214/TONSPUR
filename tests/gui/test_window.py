@@ -869,6 +869,7 @@ def test_screenshots_show_nothing_cut_off(tmp_path: Path, scale: str, language: 
         "metadaten",
         "metadaten-suche-aus",
         "export-wav-tempo",
+        "einstellungen",
         "info",
         "ausschnitt",
         "zeilenmenue",

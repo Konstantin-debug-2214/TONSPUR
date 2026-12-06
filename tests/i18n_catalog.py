@@ -4,9 +4,10 @@
     uv run python tests/i18n_catalog.py fr      # the same, and start one for French
 
 Texts are found where the code marks them: ``_("…")``, ``N_("…")``,
-``ngettext("…", "…", n)`` and ``pgettext("context", "…")`` (tonspur.core.i18n), with
-string literals, never f-strings. ``_(CONSTANT)`` translates a constant that is marked
-with ``N_`` where it is defined. A new text gets an empty translation, a text that is gone is
+``ngettext("…", "…", n)``, ``pgettext("context", "…")`` and ``Message("…", …)``
+(tonspur.core.i18n), with string literals, never f-strings. ``_(CONSTANT)`` and
+``Message(CONSTANT)`` translate a constant that is marked with ``N_`` where it is
+defined. A new text gets an empty translation, a text that is gone is
 removed, existing translations stay. Afterwards fill in every empty ``msgstr``; the
 tests in tests/test_i18n.py fail as long as one is missing.
 """
@@ -28,6 +29,7 @@ MARKERS = {
     "N_": ("msgid",),
     "ngettext": ("msgid", "plural"),
     "pgettext": ("context", "msgid"),
+    "Message": ("msgid",),
 }
 """Name of the marking function and what its leading arguments are."""
 
@@ -69,7 +71,8 @@ def extract(source: Path = SOURCE) -> tuple[list[Message], list[str]]:
             name = call.func.id  # type: ignore[attr-defined]
             roles = MARKERS[name]
             values = call.args[: len(roles)]
-            if name == "_" and values and not isinstance(values[0], ast.Constant | ast.JoinedStr):
+            constant = values and not isinstance(values[0], ast.Constant | ast.JoinedStr)
+            if name in ("_", "Message") and constant:
                 continue  # a constant marked with N_ where it is defined, or a variable
             if len(values) < len(roles) or not all(
                 isinstance(value, ast.Constant) and isinstance(value.value, str) for value in values
@@ -143,10 +146,14 @@ def words(text: str) -> set[str]:
     return {word.casefold() for word in _WORD.findall(text)}
 
 
-def german_only_words(language: str = "en", shortest: int = 4) -> frozenset[str]:
-    """Words of the German texts that no translation into ``language`` uses: if one of
-    them shows up in that language, a text was left untranslated. Placeholders and
-    words both languages share (Tempo, Cover, Album …) are not among them."""
+def _language_names() -> set[str]:
+    """The words of the names of the languages, which every language shows in their own
+    language ("DEUTSCH", "ENGLISH")."""
+    return {word for code in i18n.available_languages() for word in words(i18n.native_name(code))}
+
+
+def _catalogue_words(language: str) -> tuple[set[str], set[str]]:
+    """The words of the German texts and those of their translations into ``language``."""
     german: set[str] = set()
     translated: set[str] = set()
     for entry in i18n.read_catalogue(language):
@@ -154,13 +161,41 @@ def german_only_words(language: str = "en", shortest: int = 4) -> frozenset[str]
             german |= words(entry.msgid) | words(entry.plural or "")
             for text in entry.translations:
                 translated |= words(text)
-    return frozenset(word for word in german - translated if len(word) >= shortest)
+    return german, translated
+
+
+def german_only_words(language: str = "en", shortest: int = 4) -> frozenset[str]:
+    """Words of the German texts that no translation into ``language`` uses: if one of
+    them shows up in that language, a text was left untranslated. Placeholders, words
+    both languages share (Tempo, Cover, Album …) and the names of the languages are not
+    among them."""
+    german, translated = _catalogue_words(language)
+    only = german - translated - _language_names()
+    return frozenset(word for word in only if len(word) >= shortest)
+
+
+def translation_only_words(shortest: int = 4) -> frozenset[str]:
+    """Words of the translations that no German text uses: if one of them shows up in
+    German, a text was left behind in another language."""
+    german: set[str] = set()
+    translated: set[str] = set()
+    for language in i18n.available_languages():
+        if language != i18n.SOURCE_LANGUAGE:
+            source, target = _catalogue_words(language)
+            german |= source
+            translated |= target
+    only = translated - german - _language_names()
+    return frozenset(word for word in only if len(word) >= shortest)
 
 
 def untranslated(texts: list[str], language: str = "en") -> list[str]:
-    """The ``texts`` that contain a German word no translation into ``language`` uses."""
-    german = german_only_words(language)
-    return [text for text in texts if words(text) & german]
+    """The ``texts`` that are not in ``language``: in a translation those with a German
+    word it never uses, in German those with a word only the translations use."""
+    if language == i18n.SOURCE_LANGUAGE:
+        foreign = translation_only_words()
+    else:
+        foreign = german_only_words(language)
+    return [text for text in texts if words(text) & foreign]
 
 
 def update(languages: list[str]) -> int:
@@ -172,7 +207,7 @@ def update(languages: list[str]) -> int:
     found = [
         language for language in i18n.available_languages() if language != i18n.SOURCE_LANGUAGE
     ]
-    for language in sorted(found | set(languages)):
+    for language in sorted(set(found) | set(languages)):
         path = i18n.catalogue_path(language)
         old = i18n.read_catalogue(language) if path.exists() else []
         path.write_text(catalogue_text(language, messages, old), encoding="utf-8", newline="\n")

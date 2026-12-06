@@ -20,7 +20,7 @@ from mutagen.mp4 import MP4Cover
 
 from tonspur.core.errors import CancelledError, FfmpegError, MetadataError, SettingsError
 from tonspur.core.ffmpeg import run_ffmpeg
-from tonspur.core.i18n import _, decimal
+from tonspur.core.i18n import Message, Number
 from tonspur.core.metadata import TaggedFile, TagKind, open_tagged
 from tonspur.core.probe import ProbeResult
 
@@ -67,29 +67,28 @@ def load_image(path: Path) -> Cover:
         size = path.stat().st_size
         if size > MAX_COVER_BYTES:
             raise SettingsError(
-                _("Das Coverbild {name} ist zu groß ({size} MB, höchstens {limit} MB).").format(
+                Message(
+                    "Das Coverbild {name} ist zu groß ({size} MB, höchstens {limit} MB).",
                     name=path.name,
-                    size=decimal(size / 1024 / 1024, 1),
+                    size=Number(size / 1024 / 1024, 1),
                     limit=MAX_COVER_BYTES // 1024 // 1024,
                 )
             )
         data = path.read_bytes()
     except OSError as exc:
         raise SettingsError(
-            _("Das Coverbild {name} ist nicht lesbar: {error}").format(name=path.name, error=exc)
+            Message("Das Coverbild {name} ist nicht lesbar: {error}", name=path.name, error=exc)
         ) from exc
     cover = _as_cover(data)
     if cover is None:
         raise SettingsError(
-            _("Das Coverbild {name} ist kein JPEG- oder PNG-Bild.").format(name=path.name)
+            Message("Das Coverbild {name} ist kein JPEG- oder PNG-Bild.", name=path.name)
         )
     return cover
 
 
-def wav_notice(name: str) -> str:
-    return _("WAV kann kein Cover speichern, {name} wurde ohne Cover gespeichert.").format(
-        name=name
-    )
+def wav_notice(name: str) -> Message:
+    return Message("WAV kann kein Cover speichern, {name} wurde ohne Cover gespeichert.", name=name)
 
 
 # --- Reading -----------------------------------------------------------------
@@ -202,7 +201,7 @@ def _flac_picture(cover: Cover) -> Picture:
     return picture
 
 
-def embed_cover(path: Path, cover: Cover) -> str | None:
+def embed_cover(path: Path, cover: Cover) -> Message | None:
     """Embed ``cover`` as the only picture of ``path``.
 
     Returns a user-facing notice instead for WAV, which cannot hold a cover.
@@ -211,7 +210,7 @@ def embed_cover(path: Path, cover: Cover) -> str | None:
     tagged = open_tagged(path)
     if tagged is None:
         raise MetadataError(
-            _("{name}: Cover werden in diesem Format nicht unterstützt.").format(name=path.name)
+            Message("{name}: Cover werden in diesem Format nicht unterstützt.", name=path.name)
         )
     if tagged.is_wav:
         return wav_notice(path.name)

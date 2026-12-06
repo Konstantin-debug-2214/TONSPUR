@@ -351,9 +351,18 @@ msgid "Qualität {quality} kbit/s gibt es nicht. Möglich sind {levels} kbit/s."
 msgstr "There is no quality of {quality} kbit/s. Possible are {levels} kbit/s."
 
 #: src/tonspur/core/i18n.py
+msgctxt "the name of this language, in capitals, in this language"
+msgid "DEUTSCH"
+msgstr "ENGLISH"
+
+#: src/tonspur/core/i18n.py
 msgctxt "decimal separator"
 msgid ","
 msgstr "."
+
+#: src/tonspur/core/i18n.py
+msgid ""
+msgstr "Project-Id-Version: Tonspur\nLanguage: en\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nPlural-Forms: nplurals=2; plural=(n != 1);\n"
 
 #: src/tonspur/core/jobs.py
 msgid "BEREIT"
@@ -732,12 +741,36 @@ msgstr[0] "Convert {count} file"
 msgstr[1] "Convert {count} files"
 
 #: src/tonspur/gui/window.py
-msgid "Version {version}"
-msgstr "Version {version}"
-
-#: src/tonspur/gui/window.py
 msgid "Über Tonspur"
 msgstr "About Tonspur"
+
+#: src/tonspur/gui/window.py
+msgid "Freie Software unter der GPL-3.0 oder später"
+msgstr "Free software under the GPL-3.0 or later"
+
+#: src/tonspur/gui/window.py
+msgid "Einstellungen"
+msgstr "Settings"
+
+#: src/tonspur/gui/window.py
+msgid "SPRACHE"
+msgstr "LANGUAGE"
+
+#: src/tonspur/gui/window.py
+msgid "SYSTEM"
+msgstr "SYSTEM"
+
+#: src/tonspur/gui/window.py
+msgid "Die Sprache von Windows"
+msgstr "The language of Windows"
+
+#: src/tonspur/gui/window.py
+msgid "{variable}={value} ist gesetzt und hat Vorrang."
+msgstr "{variable}={value} is set and takes precedence."
+
+#: src/tonspur/gui/window.py
+msgid "Version {version}"
+msgstr "Version {version}"
 
 #: src/tonspur/gui/window.py
 msgid "EXPORT"

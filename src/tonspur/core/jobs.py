@@ -20,7 +20,7 @@ from tonspur.core.cover import load_image
 from tonspur.core.errors import CancelledError, ConversionError, TonspurError
 from tonspur.core.ffmpeg import Progress
 from tonspur.core.formats import FORMATS, INPUT_EXTENSIONS, AudioFormat
-from tonspur.core.i18n import _, ngettext
+from tonspur.core.i18n import Message, _, ngettext
 from tonspur.core.metadata import Tags, check_tags
 from tonspur.core.probe import ProbeResult, probe
 
@@ -126,9 +126,9 @@ class JobSnapshot:
     info: ProbeResult | None
     output: Path | None
     """The new file; None while the job is not done."""
-    error: str | None
+    error: Message | None
     """User-facing message when state is FAILED."""
-    notices: tuple[str, ...] = ()
+    notices: tuple[Message, ...] = ()
     """User-facing hints of a finished job (no error), e.g. no vocal removal on mono."""
     parent: int | None = None
     """For a clip: the job of the file it is cut from (JobQueue.add_clip)."""
@@ -193,8 +193,8 @@ class _Job:
     progress: float = 0.0
     info: ProbeResult | None = None
     output: Path | None = None
-    error: str | None = None
-    notices: tuple[str, ...] = ()
+    error: Message | None = None
+    notices: tuple[Message, ...] = ()
     parent: int | None = None
     cancel: threading.Event = field(default_factory=threading.Event)
     future: Future[None] | None = None
@@ -452,16 +452,16 @@ class JobQueue:
                 return
             source = known.source
         info: ProbeResult | None = None
-        error: str | None = None
+        error: Message | None = None
         try:
             info = probe(source)
             if info.audio is None:
-                raise ConversionError(_("{name} enthält keine Tonspur.").format(name=source.name))
+                raise ConversionError(Message("{name} enthält keine Tonspur.", name=source.name))
         except TonspurError as exc:
-            error = str(exc)
+            error = Message.of(exc)
         except Exception as exc:
             logger.exception("Analysis of %s failed", source)
-            error = _("Unerwarteter Fehler bei {name}: {error}").format(name=source.name, error=exc)
+            error = Message("Unerwarteter Fehler bei {name}: {error}", name=source.name, error=exc)
 
         with self._lock:
             job = self._jobs.get(job_id)
@@ -492,9 +492,9 @@ class JobQueue:
             return
 
         output: Path | None = None
-        notices: tuple[str, ...] = ()
+        notices: tuple[Message, ...] = ()
         state = JobState.FAILED
-        error: str | None = None
+        error: Message | None = None
         try:
             result = convert(
                 source,
@@ -520,10 +520,10 @@ class JobQueue:
         except CancelledError:
             state = JobState.CANCELLED
         except TonspurError as exc:
-            error = str(exc)
+            error = Message.of(exc)
         except Exception as exc:
             logger.exception("Conversion of %s failed", source)
-            error = _("Unerwarteter Fehler bei {name}: {error}").format(name=source.name, error=exc)
+            error = Message("Unerwarteter Fehler bei {name}: {error}", name=source.name, error=exc)
 
         with self._lock:
             finished = self._jobs.get(job_id)

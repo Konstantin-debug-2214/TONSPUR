@@ -1,11 +1,13 @@
-"""Remembers the export settings and the online search switch between runs
-(QSettings; on Windows the registry under HKEY_CURRENT_USER\\Software\\Tonspur\\Tonspur)."""
+"""Remembers the export settings, the online search switch and the language of the
+interface between runs (QSettings; on Windows the registry under
+HKEY_CURRENT_USER\\Software\\Tonspur\\Tonspur)."""
 
 import logging
 from pathlib import Path
 
 from PySide6.QtCore import QSettings
 
+from tonspur.core import i18n
 from tonspur.core.convert import TEMPO_MAX, TEMPO_MIN
 from tonspur.core.formats import QUALITY_LEVELS, AudioFormat
 from tonspur.gui.session import ExportOptions
@@ -22,6 +24,9 @@ _TEMPO = "export/tempo"
 _REMOVE_VOCALS = "export/remove_vocals"
 _OUT_DIR = "export/out_dir"
 _ONLINE_SEARCH = "online/search"
+_LANGUAGE = "ui/language"
+SYSTEM_LANGUAGE = "system"
+"""Stored for "the language of Windows", the default."""
 
 
 def user_settings() -> QSettings:
@@ -94,3 +99,15 @@ def load_online_search(settings: QSettings) -> bool:
 
 def save_online_search(settings: QSettings, on: bool) -> None:
     settings.setValue(_ONLINE_SEARCH, on)
+
+
+def load_language(settings: QSettings) -> str | None:
+    """The language chosen for the interface, None for the language of Windows (the
+    default, also for anything unusable)."""
+    stored = str(settings.value(_LANGUAGE, SYSTEM_LANGUAGE) or SYSTEM_LANGUAGE)
+    return stored if stored in i18n.available_languages() else None
+
+
+def save_language(settings: QSettings, language: str | None) -> None:
+    """Remember ``language`` for the interface; None = the language of Windows."""
+    settings.setValue(_LANGUAGE, language if language is not None else SYSTEM_LANGUAGE)

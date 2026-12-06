@@ -1,16 +1,20 @@
 """Exceptions raised by tonspur.core.
 
 Messages are user-facing and translated (tonspur.core.i18n), because GUI and CLI show
-them directly.
+them directly. They are ``Message`` objects, translated whenever ``str(exc)`` shows
+them, so a kept error follows a change of language in the GUI.
 """
 
 from pathlib import Path
 
-from tonspur.core.i18n import _
+from tonspur.core.i18n import Message
 
 
 class TonspurError(Exception):
     """Base class for all errors raised by tonspur.core."""
+
+    def __init__(self, message: Message | str = "") -> None:
+        super().__init__(message)
 
 
 class FfmpegNotFoundError(TonspurError):
@@ -18,10 +22,11 @@ class FfmpegNotFoundError(TonspurError):
 
     def __init__(self, name: str) -> None:
         super().__init__(
-            _(
+            Message(
                 "{name} wurde nicht gefunden. Lege {name} in den Ordner vendor/ "
-                "oder installiere es so, dass es im PATH liegt."
-            ).format(name=name)
+                "oder installiere es so, dass es im PATH liegt.",
+                name=name,
+            )
         )
         self.name = name
 
@@ -29,7 +34,9 @@ class FfmpegNotFoundError(TonspurError):
 class FfmpegError(TonspurError):
     """An ffmpeg or ffprobe process failed."""
 
-    def __init__(self, message: str, returncode: int | None = None, stderr: str = "") -> None:
+    def __init__(
+        self, message: Message | str, returncode: int | None = None, stderr: str = ""
+    ) -> None:
         super().__init__(message)
         self.returncode = returncode
         self.stderr = stderr
@@ -38,7 +45,7 @@ class FfmpegError(TonspurError):
 class ProbeError(TonspurError):
     """A file could not be analysed with ffprobe."""
 
-    def __init__(self, message: str, path: Path) -> None:
+    def __init__(self, message: Message | str, path: Path) -> None:
         super().__init__(message)
         self.path = path
 
@@ -60,7 +67,7 @@ class LookupUnavailableError(TonspurError):
     or answered with something unusable."""
 
     def __init__(self, service: str) -> None:
-        super().__init__(_("{service} nicht erreichbar.").format(service=service))
+        super().__init__(Message("{service} nicht erreichbar.", service=service))
         self.service = service
 
 
@@ -68,4 +75,4 @@ class CancelledError(TonspurError):
     """A job was cancelled by the user."""
 
     def __init__(self) -> None:
-        super().__init__(_("Abgebrochen."))
+        super().__init__(Message("Abgebrochen."))

@@ -10,7 +10,7 @@ from tonspur.core.timecode import format_time
 from tonspur.gui import theme
 from tonspur.gui.theme import Text
 from tonspur.gui.waveform_view import UNKNOWN_DURATION
-from tonspur.gui.widgets import ElidedLabel, Icon, Label, RoundButton, text_width
+from tonspur.gui.widgets import ElidedLabel, Icon, Label, RoundButton, text_width, translated
 
 # Only marked; translated where they are shown (tonspur.core.i18n).
 NO_FILE = N_("Keine Datei gewählt")
@@ -29,8 +29,9 @@ class FileHeader(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        self.restart_button = RoundButton(size=theme.PLAY_BUTTON, icon=Icon.RESTART)
-        self.restart_button.setToolTip(_(RESTART_TIP))
+        self.restart_button = translated(
+            RoundButton(size=theme.PLAY_BUTTON, icon=Icon.RESTART), tip=RESTART_TIP
+        )
         self.play_button = RoundButton(size=theme.PLAY_BUTTON, icon=Icon.PLAY)
         self.play_button.setToolTip(_(PLAY_TIP))
         buttons = QHBoxLayout()
@@ -79,12 +80,20 @@ class TabBar(QWidget):
     _UNDERLINE = 2
 
     def __init__(self, titles: list[str]) -> None:
+        """``titles`` are German, marked with N_; shown in the current language."""
         super().__init__()
-        self._titles = titles
+        self._sources = titles
+        self._titles = [_(title) for title in titles]
         self._current = 0
         self.setFixedHeight(self._HEIGHT)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def retranslate(self) -> None:
+        """Show the titles in the current language."""
+        self._titles = [_(title) for title in self._sources]
+        self.updateGeometry()
+        self.update()
 
     def currentIndex(self) -> int:  # noqa: N802
         return self._current

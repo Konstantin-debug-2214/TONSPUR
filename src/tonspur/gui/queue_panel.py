@@ -46,6 +46,7 @@ from tonspur.gui.widgets import (
     draw_dots,
     draw_icon,
     text_width,
+    translated,
 )
 
 _STATUS_COLORS = {
@@ -99,7 +100,7 @@ class QueueHeading(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        self.title = Label(_("WARTESCHLANGE"), Text.HEADING, "muted")
+        self.title = translated(Label("", Text.HEADING, "muted"), N_("WARTESCHLANGE"))
         self.count = Badge("0", Badge.Kind.COUNT)
         self.status = StatusPill()
         layout = QHBoxLayout(self)
@@ -405,7 +406,9 @@ class QueueList(QWidget):
         rows: list[_Row] = []
         number = 0
         for job in jobs:
-            common = (job.state, job.progress, job.error, job.notices)
+            # Error and notices in the language of the window at this moment.
+            error = str(job.error) if job.error is not None else None
+            common = (job.state, job.progress, error, tuple(map(str, job.notices)))
             target = FORMATS[(formats or {}).get(job.id, job.settings.format)].label
             if job.parent is None:
                 number += 1
@@ -460,11 +463,12 @@ class QueuePanel(QWidget):
         self.list = QueueList()
         self.list.selected.connect(self.selected)
         self.list.contextRequested.connect(self.show_context_menu)
-        self.add_button = DashedButton(_("+ Dateien hinzufügen"))
+        self.add_button = translated(DashedButton(""), N_("+ Dateien hinzufügen"))
         self.add_button.clicked.connect(self.addRequested)
         # Cuts the part between the markers of the selected file into a row of its own.
-        self.clip_button = DashedButton(_(CLIP_BUTTON), Icon.SCISSORS)
-        self.clip_button.setToolTip(_(CLIP_TOOLTIP))
+        self.clip_button = translated(
+            DashedButton("", Icon.SCISSORS), CLIP_BUTTON, tip=CLIP_TOOLTIP
+        )
         self.clip_button.setEnabled(False)
         self.clip_button.clicked.connect(self.clipRequested)
         layout = QVBoxLayout(self)
@@ -531,11 +535,11 @@ class QueuePanel(QWidget):
             menu.addAction(holder)
 
         if job.state is JobState.FAILED and job.error:
-            tell(job.error, "error")
+            tell(str(job.error), "error")
             menu.addSeparator()
         elif job.state is JobState.DONE and job.notices:
             for notice in job.notices:
-                tell(notice, "accent")
+                tell(str(notice), "accent")
             menu.addSeparator()
         output = self.last_output(job_id)
         if output is not None:

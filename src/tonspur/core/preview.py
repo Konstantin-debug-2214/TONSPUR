@@ -26,7 +26,7 @@ from tonspur.core.convert import (
 )
 from tonspur.core.errors import ConversionError
 from tonspur.core.ffmpeg import ProgressCallback, run_ffmpeg
-from tonspur.core.i18n import _
+from tonspur.core.i18n import Message
 from tonspur.core.probe import ProbeResult, probe
 
 logger = logging.getLogger(__name__)
@@ -54,7 +54,7 @@ class Preview:
     tempo: float
     gain_db: float = 0.0
     """Gain of the loudness normalisation, to be applied while playing; 0 without."""
-    notices: tuple[str, ...] = ()
+    notices: tuple[Message, ...] = ()
     """User-facing hints, e.g. that the target loudness is out of reach."""
 
     @property
@@ -105,8 +105,8 @@ def render_preview(
         info = probe(source)
     stream = info.audio
     if stream is None:
-        raise ConversionError(_("{name} enthält keine Tonspur.").format(name=source.name))
-    notices: list[str] = []
+        raise ConversionError(Message("{name} enthält keine Tonspur.", name=source.name))
+    notices: list[Message] = []
     if remove_vocals and stream.channels != 2:
         # As in the export: without the effect, and a notice says so.
         notices.append(vocal_removal_notice(source.name, stream.channels))

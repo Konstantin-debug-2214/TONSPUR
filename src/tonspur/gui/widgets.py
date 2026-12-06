@@ -17,9 +17,9 @@ from PySide6.QtGui import (
     QResizeEvent,
     QWheelEvent,
 )
-from PySide6.QtWidgets import QAbstractButton, QFrame, QLabel, QSizePolicy, QWidget
+from PySide6.QtWidgets import QAbstractButton, QFrame, QLabel, QLineEdit, QSizePolicy, QWidget
 
-from tonspur.core.i18n import _
+from tonspur.core.i18n import N_, _
 from tonspur.gui import theme
 from tonspur.gui.theme import Text
 
@@ -36,6 +36,47 @@ def set_tone(widget: QWidget, tone: str) -> None:
 
 def text_width(style: Text, text: str) -> int:
     return math.ceil(QFontMetricsF(theme.font(style)).horizontalAdvance(text))
+
+
+# --- Texts that follow the language ------------------------------------------
+
+_TEXT = "tonspur_text"
+_TIP = "tonspur_tip"
+_PLACEHOLDER = "tonspur_placeholder"
+
+
+def translated[W: QWidget](
+    widget: W, text: str | None = None, *, tip: str | None = None, placeholder: str | None = None
+) -> W:
+    """Show ``text``, ``tip`` (tooltip) and ``placeholder`` (of a text field) on
+    ``widget`` in the current language, and again in the new one after every change of
+    language (``retranslate``). The texts are German, marked with ``N_``. For texts that
+    stay as they are while the window is open; those that change with the state are set
+    anew by their owner."""
+    for key, value in ((_TEXT, text), (_TIP, tip), (_PLACEHOLDER, placeholder)):
+        if value is not None:
+            widget.setProperty(key, value)
+    _show_translation(widget)
+    return widget
+
+
+def _show_translation(widget: QWidget) -> None:
+    text, tip, placeholder = (widget.property(key) for key in (_TEXT, _TIP, _PLACEHOLDER))
+    if isinstance(text, str):
+        widget.setText(_(text))  # type: ignore[attr-defined]
+    if isinstance(tip, str):
+        widget.setToolTip(_(tip))
+    if isinstance(placeholder, str) and isinstance(widget, QLineEdit):
+        widget.setPlaceholderText(_(placeholder))
+
+
+def retranslate(root: QWidget) -> None:
+    """Show every text set with ``translated`` in ``root`` and below it in the current
+    language, and repaint everything, for the widgets that draw their texts themselves."""
+    for widget in [root, *root.findChildren(QWidget)]:
+        _show_translation(widget)
+        widget.updateGeometry()
+        widget.update()
 
 
 def _painter(widget: QWidget) -> QPainter:
@@ -72,6 +113,7 @@ class Icon(Enum):
     ALERT = "alert"
     REFRESH = "refresh"
     SCISSORS = "scissors"
+    GEAR = "gear"
 
 
 BOUNCE_INTERVAL_MS = 50
@@ -167,6 +209,24 @@ def draw_icon(painter: QPainter, icon: Icon, center: QPointF, color: str, size: 
                     centre + QPointF(ring * 0.8, -side * ring * 0.6),
                     QPointF(half * 0.95, -side * half * 0.6),
                 )
+        case Icon.GEAR:
+            # A wheel with eight teeth and a hole: the settings.
+            teeth, outer, inner, hole = 8, half, half * 0.72, half * 0.3
+            wheel = QPainterPath()
+            for index in range(teeth * 4):
+                # Each tooth: two points on the outer circle, then two on the inner one.
+                angle = math.tau * (index - 0.5) / (teeth * 4)
+                radius = outer if index % 4 in (0, 1) else inner
+                point = QPointF(radius * math.cos(angle), radius * math.sin(angle))
+                if index == 0:
+                    wheel.moveTo(point)
+                else:
+                    wheel.lineTo(point)
+            wheel.closeSubpath()
+            wheel.addEllipse(QPointF(0, 0), hole, hole)  # odd-even fill: a hole
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(color))
+            painter.drawPath(wheel)
     painter.restore()
 
 
@@ -425,7 +485,8 @@ class PillButton(_Button):
 
 
 class RoundButton(_Button):
-    """A circular button with a short text or an icon; accent-filled while checked."""
+    """A circular button with a short text or an icon; accent-filled while checked.
+    The icon is drawn in ``icon_color`` (a theme colour), by default in the accent."""
 
     def __init__(
         self,
@@ -434,10 +495,12 @@ class RoundButton(_Button):
         size: int,
         style: Text = Text.PILL,
         icon: Icon | None = None,
+        icon_color: str = theme.ACCENT,
         checkable: bool = False,
     ) -> None:
         super().__init__(text)
         self._size, self._style, self._icon = size, style, icon
+        self._icon_color = icon_color
         self.setCheckable(checkable)
         self._phase = 0
         self._timer = QTimer(self)
@@ -489,7 +552,7 @@ class RoundButton(_Button):
             # The triangle looks centred only when it sits a little to the right.
             nudge = 1 if self._icon is Icon.PLAY else 0
             center = QPointF(self.width() / 2 + nudge, self.height() / 2)
-            color = theme.SURFACE if checked else theme.ACCENT
+            color = theme.SURFACE if checked else self._icon_color
             if self._timer.isActive():
                 draw_dots(painter, center, color, 12, self._phase)
             else:
@@ -620,7 +683,9 @@ class TempoDial(QWidget):
         self.setMouseTracking(True)
         self.setCursor(Qt.CursorShape.SizeAllCursor)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setToolTip(_("Ziehen, Mausrad oder Pfeiltasten; Klick auf die Mitte setzt zurück"))
+        translated(
+            self, tip=N_("Ziehen, Mausrad oder Pfeiltasten; Klick auf die Mitte setzt zurück")
+        )
 
     def centre(self) -> QPointF:
         """Middle of the knob, where the reset dot is."""

@@ -8,7 +8,7 @@ from collections.abc import Callable
 from importlib.metadata import version
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QSettings, Qt
+from PySide6.QtCore import QEvent, QObject, QPoint, QSettings, Qt, Signal
 from PySide6.QtGui import (
     QAction,
     QCloseEvent,
@@ -24,6 +24,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QApplication,
+    QButtonGroup,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -35,6 +36,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from tonspur.core import i18n
 from tonspur.core.errors import TonspurError
 from tonspur.core.formats import INPUT_EXTENSIONS, AudioFormat
 from tonspur.core.i18n import N_, _, ngettext
@@ -43,14 +45,17 @@ from tonspur.core.preview import Preview
 from tonspur.gui import theme
 from tonspur.gui.export_tab import ExportTab
 from tonspur.gui.file_panel import FileHeader, TabBar
+from tonspur.gui.language import switch_language
 from tonspur.gui.metadata_tab import MetadataTab
 from tonspur.gui.player import PlaybackError, Player
 from tonspur.gui.queue_panel import QueuePanel
 from tonspur.gui.session import ExportOptions, Session
 from tonspur.gui.settings import (
+    load_language,
     load_online_search,
     load_options,
     load_out_dir,
+    save_language,
     save_online_search,
     save_options,
     save_out_dir,
@@ -58,7 +63,16 @@ from tonspur.gui.settings import (
 from tonspur.gui.shell import move_to_trash, reveal_in_folder
 from tonspur.gui.theme import Text
 from tonspur.gui.waveform_view import LOADING, UNAVAILABLE, Timeline, WaveformView
-from tonspur.gui.widgets import Label, PillButton, RoundButton, Separator, Switch
+from tonspur.gui.widgets import (
+    Icon,
+    Label,
+    PillButton,
+    RoundButton,
+    Separator,
+    Switch,
+    retranslate,
+    translated,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -123,22 +137,96 @@ def files_text(count: int) -> str:
     )
 
 
+INFO_TIP = N_("Über Tonspur")
+LICENSE_NOTE = N_("Freie Software unter der GPL-3.0 oder später")
+SETTINGS_TIP = N_("Einstellungen")
+LANGUAGE_HEADING = N_("SPRACHE")
+SYSTEM_LANGUAGE_CHOICE = N_("SYSTEM")
+SYSTEM_LANGUAGE_TIP = N_("Die Sprache von Windows")
+
+
+def environment_note(language: str | None) -> str:
+    """The hint in the settings that TONSPUR_LANG decides the language; "" if unset."""
+    if language is None:
+        return ""
+    return _("{variable}={value} ist gesetzt und hat Vorrang.").format(
+        variable=i18n.LANG_ENV, value=language
+    )
+
+
 class InfoPopup(QFrame):
-    """The small field behind the "i" button: model and version."""
+    """The small field behind the "i" button: model, version and license."""
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
         self.setObjectName("infoPopup")
         self.title = Label(f"TONSPUR {MODEL}", Text.INFO)
-        self.version = Label(
-            _("Version {version}").format(version=version("tonspur")), Text.SMALL, "muted"
-        )
+        self.version = Label("", Text.SMALL, "muted")
+        self.license = translated(Label("", Text.SMALL, "muted"), LICENSE_NOTE)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 12, 16, 12)
         layout.setSpacing(2)
         layout.addWidget(self.title)
         layout.addWidget(self.version)
+        layout.addWidget(self.license)
+        self.retranslate()
         self.hide()
+
+    def retranslate(self) -> None:
+        self.version.setText(_("Version {version}").format(version=version("tonspur")))
+
+
+class SettingsPopup(QFrame):
+    """The small field behind the gear button, in the style of the info field. For now
+    one setting: the language of the interface, "SYSTEM" (that of Windows) or one of
+    the languages, each named in its own language."""
+
+    languageChosen = Signal(object)  # noqa: N815 (language code, None = SYSTEM)
+
+    def __init__(self, parent: QWidget, choice: str | None) -> None:
+        super().__init__(parent)
+        self.setObjectName("infoPopup")  # the same look
+        self.heading = translated(Label("", Text.HEADING, "muted"), LANGUAGE_HEADING)
+        self.language_buttons: dict[str | None, PillButton] = {
+            None: translated(PillButton(""), SYSTEM_LANGUAGE_CHOICE, tip=SYSTEM_LANGUAGE_TIP)
+        }
+        for code in i18n.available_languages():
+            self.language_buttons[code] = PillButton(i18n.native_name(code))
+        self._group = QButtonGroup(self)
+        pills = QHBoxLayout()
+        pills.setSpacing(9)
+        for option, button in self.language_buttons.items():
+            self._group.addButton(button)
+            button.clicked.connect(lambda _=False, code=option: self.languageChosen.emit(code))
+            pills.addWidget(button)
+        self.environment_note = Label("", Text.SMALL, "accent")
+        self.environment_note.setWordWrap(True)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 12, 16, 14)
+        layout.setSpacing(0)
+        layout.addWidget(self.heading)
+        layout.addSpacing(10)
+        layout.addLayout(pills)
+        layout.addSpacing(8)
+        layout.addWidget(self.environment_note)
+        self.set_choice(choice)
+        self.retranslate()
+        self.hide()
+
+    def choice(self) -> str | None:
+        return next(code for code, button in self.language_buttons.items() if button.isChecked())
+
+    def set_choice(self, language: str | None) -> None:
+        self.language_buttons[language].setChecked(True)
+
+    def retranslate(self) -> None:
+        """The hint on TONSPUR_LANG, which only shows while the variable is set."""
+        note = environment_note(i18n.environment_language())
+        self.environment_note.setText(note)
+        self.environment_note.setVisible(bool(note))
+        # The hint wraps within the width of the pills.
+        width = sum(button.sizeHint().width() for button in self.language_buttons.values())
+        self.environment_note.setFixedWidth(width + 9 * (len(self.language_buttons) - 1))
 
 
 class MainWindow(QMainWindow):
@@ -150,10 +238,12 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.session = session if session is not None else Session()
         self._settings = settings
+        language_choice: str | None = None  # the language of Windows
         if settings is not None:
             self.session.set_options(load_options(settings))
             self.session.set_out_dir(load_out_dir(settings))
             self.session.set_online_search(load_online_search(settings))
+            language_choice = load_language(settings)
         self._selected: int | None = None
         self._shown_duration: float | None = None
         self._position: float | None = None  # playback position, seconds of the source
@@ -180,6 +270,15 @@ class MainWindow(QMainWindow):
         root.addWidget(self._build_footer())
 
         self.info_popup = InfoPopup(central)
+        self.settings_popup = SettingsPopup(central, language_choice)
+        self.settings_popup.languageChosen.connect(self.set_language)
+        # Each round button in the header opens its field; only one is open at a time.
+        self._popups: dict[RoundButton, QFrame] = {
+            self.settings_button: self.settings_popup,
+            self.info_button: self.info_popup,
+        }
+        for button in self._popups:
+            button.toggled.connect(lambda on, button=button: self._toggle_popup(button, on))
         app = QApplication.instance()
         if app is not None:
             app.installEventFilter(self)
@@ -210,9 +309,17 @@ class MainWindow(QMainWindow):
         header.setFixedHeight(theme.HEADER_HEIGHT)
         self.wordmark = Label("TONSPUR", Text.WORDMARK)
         self.model = Label(MODEL, Text.MODEL, "muted")
-        self.info_button = RoundButton("i", size=theme.INFO_BUTTON, style=Text.INFO, checkable=True)
-        self.info_button.setToolTip(_("Über Tonspur"))
-        self.info_button.toggled.connect(self._toggle_info)
+        # Two round buttons of the same size and style: the settings, then the info.
+        self.settings_button = translated(
+            RoundButton(
+                size=theme.INFO_BUTTON, icon=Icon.GEAR, icon_color=theme.INK, checkable=True
+            ),
+            tip=SETTINGS_TIP,
+        )
+        self.info_button = translated(
+            RoundButton("i", size=theme.INFO_BUTTON, style=Text.INFO, checkable=True),
+            tip=INFO_TIP,
+        )
         layout = QHBoxLayout(header)
         layout.setContentsMargins(theme.MARGIN, 0, theme.MARGIN, 0)
         layout.setSpacing(12)
@@ -224,6 +331,8 @@ class MainWindow(QMainWindow):
         layout.addLayout(model_box)
         layout.setAlignment(model_box, Qt.AlignmentFlag.AlignVCenter)
         layout.addStretch(1)
+        layout.addWidget(self.settings_button)
+        layout.addSpacing(theme.HEADER_BUTTON_GAP - layout.spacing())
         layout.addWidget(self.info_button)
         return header
 
@@ -245,7 +354,7 @@ class MainWindow(QMainWindow):
         self.waveform.trimChanged.connect(self._on_trim_changed)
         self.waveform.seekRequested.connect(self._on_seek_requested)
         self.timeline = Timeline()
-        self.tab_bar = TabBar([_("EXPORT"), _("METADATEN & COVER")])
+        self.tab_bar = TabBar([N_("EXPORT"), N_("METADATEN & COVER")])
         self.export_tab = ExportTab(self.session.options)
         self.export_tab.optionsChanged.connect(self._on_options_changed)
         self.export_tab.applyToAllRequested.connect(self.apply_to_all)
@@ -283,15 +392,15 @@ class MainWindow(QMainWindow):
     def _build_footer(self) -> QWidget:
         footer = QWidget()
         footer.setFixedHeight(theme.FOOTER_HEIGHT)
-        self.local_note = Label(_(LOCAL_NOTE), Text.HEADING, "muted")
+        self.local_note = translated(Label("", Text.HEADING, "muted"), LOCAL_NOTE)
 
         # Off by default: without it, Tonspur opens no network connection at all.
-        self.online_switch = Switch()
+        self.online_switch = translated(Switch(), tip=ONLINE_TIP)
         self.online_switch.setChecked(self.session.online_search)
         self.online_switch.toggled.connect(self.set_online_search)
-        self.online_label = Label(_(ONLINE_SEARCH), Text.HEADING, "muted")
-        for widget in (self.online_switch, self.online_label):
-            widget.setToolTip(_(ONLINE_TIP))
+        self.online_label = translated(
+            Label("", Text.HEADING, "muted"), ONLINE_SEARCH, tip=ONLINE_TIP
+        )
 
         self.main_button = PillButton(files_text(0), PillButton.Kind.MAIN)
         self.main_button.clicked.connect(self._on_main_button)
@@ -413,8 +522,7 @@ class MainWindow(QMainWindow):
         """File header, waveform and timeline of the selected file."""
         playable = job.info is not None and job.info.audio is not None
         duration = job.info.duration if job.info is not None and playable else None
-        name = job.source.name + (_(CLIP_SUFFIX) if job.parent is not None else "")
-        self.file_header.set_file(name, duration)
+        self.file_header.set_file(_file_title(job), duration)
         self.waveform.set_file(duration)
         self.timeline.set_duration(duration)
         self._shown_duration = duration
@@ -741,33 +849,90 @@ class MainWindow(QMainWindow):
     def _warn(self, message: str) -> None:
         QMessageBox.warning(self, "Tonspur", message)
 
-    # --- Info popup ---------------------------------------------------------
+    # --- Language -----------------------------------------------------------
 
-    def _toggle_info(self, visible: bool) -> None:
+    def language_choice(self) -> str | None:
+        """The language chosen in the settings; None = that of Windows."""
+        return self.settings_popup.choice()
+
+    def set_language(self, choice: str | None) -> None:
+        """Choose the language of the interface (None = that of Windows) and remember it.
+        The window changes at once, without a restart; conversions go on. TONSPUR_LANG,
+        if set, still decides. Only the interface: the command line keeps to
+        TONSPUR_LANG and the language of Windows."""
+        self.settings_popup.set_choice(choice)
+        if self._settings is not None:
+            save_language(self._settings, choice)
+        language = i18n.requested_language(choice)
+        if language != i18n.language():
+            switch_language(language)
+            self.retranslate()
+
+    def retranslate(self) -> None:
+        """Show every text of the window in the current language: the fixed texts, the
+        ones that depend on the state, and the errors and notices of the rows."""
+        retranslate(self)  # every text set with translated()
+        self.info_popup.retranslate()
+        self.settings_popup.retranslate()
+        self.tab_bar.retranslate()
+        self.choose_target_action.setText(_(CHOOSE_TARGET_ACTION))
+        self.reset_target_action.setText(_(RESET_TARGET_ACTION))
+        self._show_target()
+        self.export_tab.retranslate()
+        self.metadata_tab.retranslate()
+        self._refresh_queue()  # rows, their errors and notices, the main button
+        self.queue_panel.set_status(self.session.status())
+        self._refresh_play_button()
+        if self._selected is not None:
+            job = self.session.job(self._selected)
+            self.file_header.set_file(_file_title(job), self._shown_duration)
+            self._show_waveform(job)
+        else:
+            self.file_header.set_file(None, None)
+        # Lay out the longer or shorter texts now, not only at the next turn of the loop.
+        QApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
+        for button, popup in self._popups.items():
+            if button.isChecked():
+                self._open_popup(button, popup)  # new size, same place
+
+    # --- Settings and info popups -------------------------------------------
+
+    def _toggle_popup(self, button: RoundButton, visible: bool) -> None:
+        popup = self._popups[button]
         if visible:
-            self.info_popup.adjustSize()
-            self._place_info()
-            self.info_popup.raise_()
-        self.info_popup.setVisible(visible)
+            for other in self._popups:
+                if other is not button:
+                    other.setChecked(False)
+            self._open_popup(button, popup)
+        popup.setVisible(visible)
 
-    def _place_info(self) -> None:
-        button = self.info_button
-        below = button.mapTo(self._central, QPoint(button.width(), button.height() + 8))
-        self.info_popup.move(below.x() - self.info_popup.width(), below.y())
+    def _open_popup(self, button: RoundButton, popup: QFrame) -> None:
+        popup.adjustSize()
+        self._place_popup(button, popup)
+        popup.raise_()
+
+    def _place_popup(self, button: RoundButton, popup: QFrame) -> None:
+        """Below the buttons, flush right with the info button, the outer one."""
+        right = self.info_button
+        below = right.mapTo(self._central, QPoint(right.width(), button.height() + 8))
+        popup.move(below.x() - popup.width(), below.y())
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
-        # A click anywhere else closes the info field.
+        # A click anywhere else closes the open field.
         if (
             event.type() is QEvent.Type.MouseButtonPress
             and isinstance(event, QMouseEvent)
-            and self.info_button.isChecked()
             and isinstance(watched, QWidget)
             and watched.window() is self
-            and watched is not self.info_button
-            and not self.info_popup.isAncestorOf(watched)
-            and watched is not self.info_popup
         ):
-            self.info_button.setChecked(False)
+            for button, popup in self._popups.items():
+                if (
+                    button.isChecked()
+                    and watched is not button
+                    and watched is not popup
+                    and not popup.isAncestorOf(watched)
+                ):
+                    button.setChecked(False)
         return super().eventFilter(watched, event)
 
     # --- Window events ------------------------------------------------------
@@ -778,8 +943,9 @@ class MainWindow(QMainWindow):
 
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
         super().resizeEvent(event)
-        if self.info_popup.isVisible():
-            self._place_info()
+        for button, popup in self._popups.items():
+            if popup.isVisible():
+                self._place_popup(button, popup)
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:  # noqa: N802
         if event.mimeData().hasUrls():
@@ -797,6 +963,11 @@ class MainWindow(QMainWindow):
         self._stop_playback()  # releases the preview file before its folder goes
         self.session.close()
         super().closeEvent(event)
+
+
+def _file_title(job: JobSnapshot) -> str:
+    """The name in the file header: that of the file, for a clip "<file> · Ausschnitt"."""
+    return job.source.name + (_(CLIP_SUFFIX) if job.parent is not None else "")
 
 
 def _inset(widget: QWidget) -> QHBoxLayout:

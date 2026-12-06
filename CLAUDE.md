@@ -70,7 +70,7 @@ src/tonspur/
 | `metadata.py` | Tags lesen und schreiben mit mutagen |
 | `cover.py` | Cover lesen und einbetten |
 | `lookup.py` | MusicBrainz, AcoustID, Cover Art Archive |
-| `i18n.py` | Übersetzungen mit gettext: Kataloge `tonspur/locale/<sprache>.po` (im Speicher übersetzt), Markierungen `_`, `ngettext`, `pgettext`, `N_`, Wahl der Sprache, `decimal` |
+| `i18n.py` | Übersetzungen mit gettext: Kataloge `tonspur/locale/<sprache>.po` (im Speicher übersetzt), Markierungen `_`, `ngettext`, `pgettext`, `N_`, `Message` (erst beim Anzeigen übersetzt), Wahl der Sprache, `decimal`/`Number` |
 
 ### GUI-Module
 
@@ -81,11 +81,12 @@ src/tonspur/
 | `session.py` | Bindeglied zu `core`: `JobQueue`, je Datei Metadaten, Schnitt und Wellenform, Online-Suche, Rendern der Vorschau; Ergebnisse der Worker-Threads kommen als Qt-Signale im GUI-Thread an |
 | `waveform_view.py` | Wellenform mit zwei ziehbaren Schnittmarken, Wiedergabelinie und Zeitanzeige, Zeitleiste darunter |
 | `player.py` | spielt die PCM-Vorschau über QtMultimedia (`QAudioSink`) ab und meldet die Position in Sekunden der Quelldatei |
-| `settings.py` | zuletzt gewählte Export-Einstellungen (Format, Qualität, Normalisieren, Gesang entfernen, Tempo), Zielordner und Schalter „Online-Suche“ über `QSettings` merken und beim Start wiederherstellen (erster Start: MP3/320, Online-Suche aus) |
+| `settings.py` | zuletzt gewählte Export-Einstellungen (Format, Qualität, Normalisieren, Gesang entfernen, Tempo), Zielordner, Schalter „Online-Suche“ und Sprache der Oberfläche über `QSettings` merken und beim Start wiederherstellen (erster Start: MP3/320, Online-Suche aus, Sprache SYSTEM) |
+| `language.py` | Sprachwechsel der Oberfläche: Tonspurs Texte und die Qt-Übersetzungen (`install_qt_translations`, `switch_language`) |
 | `queue_panel.py`, `file_panel.py`, `export_tab.py`, `metadata_tab.py` | die übrigen Bereiche des Fensters |
 | `shell.py` | Übergabe an die Windows-Shell: fertige Datei im Explorer zeigen (`explorer /select,`), Datei in den Papierkorb verschieben |
 | `icon.py` | das gezeichnete App-Icon für Fenster und Taskleiste; schreibt es auch als `.ico` und PNG |
-| `window.py`, `app.py` | Hauptfenster (Titelleistenfarbe, Info-Feld, Zielordner) und Einstieg |
+| `window.py`, `app.py` | Hauptfenster (Titelleistenfarbe, Einstellungs- und Info-Feld, Sprachwechsel, Zielordner) und Einstieg |
 
 - Die Einstellungen des Reiters „Export“ (Format, Qualität, Normalisieren, Gesang
   entfernen, Tempo) gehören wie Tags, Cover und Schnittmarken zur Zeile (Original oder
@@ -276,6 +277,17 @@ Kataloge werden beim Start im Speicher übersetzt, kompilierte `.mo`-Dateien gib
   Import übersetzen. Muster mit benannten Feldern und `.format(...)`, keine f-Strings
   in `_()`, keine zusammengesetzten Satzteile (lieber zwei ganze Sätze). Dezimalzahlen
   über `i18n.decimal` (Komma bzw. Punkt).
+- **Gespeicherte Texte erst beim Anzeigen übersetzen:** Fehlermeldungen (Exceptions aus
+  `core`) und Hinweise von Jobs sind `Message("Muster {name}", name=…)`, nicht
+  `_(…).format(…)`; sie werden bei jedem `str()` in der aktuellen Sprache gezeigt, Felder
+  (auch andere Messages, Exceptions, `Number` für Dezimalzahlen) ebenso. So folgen auch
+  Meldungen, die vor einem Sprachwechsel entstanden sind. Die GUI ruft `str()` erst beim
+  Anzeigen auf und hält keine übersetzten Kopien fest.
+- **Texte der GUI:** feste Texte mit `widgets.translated(widget, N_("…"), tip=…,
+  placeholder=…)` setzen, nicht mit `setText(_(…))`; `MainWindow.retranslate()` setzt sie
+  beim Sprachwechsel neu. Texte, die vom Zustand abhängen, setzt ihr Besitzer neu (eine
+  `retranslate`-Methode oder die vorhandene Auffrischung); neue Stellen dort eintragen.
+  Selbst gezeichnete Texte übersetzen im `paintEvent`.
 - Nicht übersetzt: TONSPUR, „TS · 1“, Namen der Dienste und Formate, Log-Meldungen
   (Englisch) und Dateinamen. Dateinamen von Ausschnitten folgen der Sprache
   („– Ausschnitt 00.10–00.31“, englisch „– Clip 00.10–00.31“).
@@ -285,12 +297,22 @@ Kataloge werden beim Start im Speicher übersetzt, kompilierte `.mo`-Dateien gib
   schlägt fehl, solange ein Text keine Übersetzung hat, Platzhalter nicht stimmen oder ein
   deutsch aussehendes Literal am Übersetzungssystem vorbeigeht. Neue Sprache:
   `uv run python tests/i18n_catalog.py fr`, dann übersetzen und `Plural-Forms` prüfen.
-- **Sprache:** einmal pro Programmlauf (`i18n.setup()` in `cli.main` und `gui.app.main`):
-  `TONSPUR_LANG` (`de`/`en`) überschreibt, sonst die Windows-Sprache, wenn es einen
-  Katalog dafür gibt, sonst Englisch. Die Auswahl in den Einstellungen folgt in Teil 2.
+- **Sprache:** Reihenfolge `TONSPUR_LANG` (`de`/`en`), dann die Auswahl in den
+  Einstellungen der GUI (⚙ → SPRACHE: SYSTEM, DEUTSCH, ENGLISH; `QSettings`
+  `ui/language`), dann die Windows-Sprache, wenn es einen Katalog dafür gibt, sonst
+  Englisch. **Die CLI kennt die Einstellung nicht**: Sie wählt mit `i18n.setup()` nur
+  nach `TONSPUR_LANG` und Windows-Sprache; die GUI-Einstellung gilt nur für die
+  Oberfläche (`gui.app.main` übergibt sie an `i18n.setup`).
+- Die GUI wechselt die Sprache sofort, ohne Neustart (`MainWindow.set_language`):
+  Texte, Tooltips, Menüs, Qt-Standarddialoge, auch Fehler und Hinweise fertiger Zeilen;
+  laufende Konvertierungen laufen weiter. Ist `TONSPUR_LANG` gesetzt, wird die Auswahl
+  nur gespeichert, und das Feld weist auf die Variable hin.
+- Sprachnamen stehen immer in ihrer eigenen Sprache; jeder Katalog übersetzt dazu
+  „DEUTSCH“ (Kontext „the name of this language …“) mit seinem eigenen Namen
+  (`i18n.native_name`), so braucht auch die Auswahl keine Änderung im Code.
 - Die GUI lädt zusätzlich die Qt-Übersetzungen (`qtbase`, `qtmultimedia`;
-  `app.install_qt_translations`), damit Standarddialoge und das Menü eines Textfelds in
-  derselben Sprache erscheinen. PyInstaller bündelt sie selbst, die `.po`-Dateien stehen
+  `language.install_qt_translations`), damit Standarddialoge und das Menü eines
+  Textfelds in derselben Sprache erscheinen. PyInstaller bündelt sie selbst, die `.po`-Dateien stehen
   in der Spec unter `datas`.
 - Englische Texte sind amerikanisches Englisch. Großgeschriebene Überschriften und Pillen
   bleiben großgeschrieben; neue Texte in beiden Sprachen auf Platz prüfen (Screenshots).
@@ -318,6 +340,8 @@ Kataloge werden beim Start im Speicher übersetzt, kompilierte `.mo`-Dateien gib
 - Die Tests laufen auf Deutsch, egal in welcher Sprache Windows läuft
   (`tests/conftest.py` setzt `TONSPUR_LANG=de`); Tests einer anderen Sprache schalten mit
   `i18n.set_language` bzw. `TONSPUR_LANG` um, die Fixture `_german` stellt danach zurück.
+  Tests des Sprachwechsels in der GUI entfernen `TONSPUR_LANG` (Fixture `free_choice` in
+  `tests/gui/test_language_setting.py`), sonst hätte die Variable Vorrang.
 - GUI-Tests laufen ohne sichtbares Fenster (`QT_QPA_PLATFORM=offscreen`) und ohne
   pytest-qt; Online-Suche über `support.FakeLookup`. Kein Test gibt Ton aus: die Fixture
   `sinks` ersetzt `player.create_sink` durch `support.FakeSink`, dessen Zeit nur über

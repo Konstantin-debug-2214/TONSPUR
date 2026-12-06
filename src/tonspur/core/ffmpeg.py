@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from tonspur.core.errors import CancelledError, FfmpegError, FfmpegNotFoundError
-from tonspur.core.i18n import _
+from tonspur.core.i18n import Message
 
 logger = logging.getLogger(__name__)
 
@@ -178,9 +178,9 @@ class FfmpegResult:
     """Everything ffmpeg wrote to stderr (e.g. loudnorm measurements)."""
 
 
-def _error_message(tool: str, returncode: int | None, stderr_lines: Sequence[str]) -> str:
+def _error_message(tool: str, returncode: int | None, stderr_lines: Sequence[str]) -> Message:
     tail = [line.strip() for line in stderr_lines if line.strip()][-_ERROR_TAIL_LINES:]
-    message = _("{tool} ist fehlgeschlagen (Code {code}).").format(tool=tool, code=returncode)
+    message = Message("{tool} ist fehlgeschlagen (Code {code}).", tool=tool, code=returncode)
     if tail:
         message += " " + " ".join(tail)
     return message
@@ -262,7 +262,7 @@ def run_ffmpeg(
         )
     except OSError as exc:
         raise FfmpegError(
-            _("{tool} konnte nicht gestartet werden: {error}").format(tool="ffmpeg", error=exc)
+            Message("{tool} konnte nicht gestartet werden: {error}", tool="ffmpeg", error=exc)
         ) from exc
 
     stderr_lines: list[str] = []
@@ -365,7 +365,7 @@ def pipe_ffmpeg(
         )
     except OSError as exc:
         raise FfmpegError(
-            _("{tool} konnte nicht gestartet werden: {error}").format(tool="ffmpeg", error=exc)
+            Message("{tool} konnte nicht gestartet werden: {error}", tool="ffmpeg", error=exc)
         ) from exc
 
     stderr_lines: list[str] = []
@@ -442,11 +442,11 @@ def run_ffprobe(args: Sequence[str | Path], *, timeout: float = 60.0) -> str:
         )
     except subprocess.TimeoutExpired as exc:
         raise FfmpegError(
-            _("ffprobe hat nach {seconds} s nicht geantwortet.").format(seconds=f"{timeout:.0f}")
+            Message("ffprobe hat nach {seconds} s nicht geantwortet.", seconds=f"{timeout:.0f}")
         ) from exc
     except OSError as exc:
         raise FfmpegError(
-            _("{tool} konnte nicht gestartet werden: {error}").format(tool="ffprobe", error=exc)
+            Message("{tool} konnte nicht gestartet werden: {error}", tool="ffprobe", error=exc)
         ) from exc
 
     if result.returncode != 0:

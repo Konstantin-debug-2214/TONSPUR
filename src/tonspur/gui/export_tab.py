@@ -21,6 +21,7 @@ from tonspur.gui.widgets import (
     Switch,
     TempoDial,
     set_tone,
+    translated,
 )
 
 # Only marked; translated where they are shown (tonspur.core.i18n).
@@ -48,11 +49,12 @@ def tempo_note(tempo: float) -> str:
 
 
 def _column(heading: str) -> tuple[QWidget, QVBoxLayout]:
+    """A column of the tab under ``heading`` (German, marked with N_)."""
     column = QWidget()
     layout = QVBoxLayout(column)
     layout.setContentsMargins(0, 0, 0, 0)
     layout.setSpacing(0)
-    layout.addWidget(Label(heading, Text.HEADING, "muted"))
+    layout.addWidget(translated(Label("", Text.HEADING, "muted"), heading))
     layout.addSpacing(10)
     return column, layout
 
@@ -83,6 +85,14 @@ class ExportTab(QWidget):
         row.addWidget(self._build_tempo(), 0, Qt.AlignmentFlag.AlignTop)
         self._show(options)
 
+    def retranslate(self) -> None:
+        """Set the texts that depend on the settings anew, in the current language."""
+        self._showing = True
+        try:
+            self._show(self._options)
+        finally:
+            self._showing = False
+
     def options(self) -> ExportOptions:
         return self._options
 
@@ -100,7 +110,7 @@ class ExportTab(QWidget):
     # --- Columns ------------------------------------------------------------
 
     def _build_format(self) -> QWidget:
-        column, layout = _column(_("FORMAT"))
+        column, layout = _column(N_("FORMAT"))
         self.format_buttons: dict[AudioFormat, PillButton] = {}
         self._format_group = QButtonGroup(self)
         pills = QHBoxLayout()
@@ -128,8 +138,8 @@ class ExportTab(QWidget):
         self.normalize_switch.toggled.connect(lambda on: self._change(normalize=on))
         texts = QVBoxLayout()
         texts.setSpacing(2)
-        texts.addWidget(Label(_("Lautstärke normalisieren"), Text.BODY))
-        texts.addWidget(Label(_("EBU R128, zwei Durchgänge"), Text.SMALL, "muted"))
+        texts.addWidget(translated(Label("", Text.BODY), N_("Lautstärke normalisieren")))
+        texts.addWidget(translated(Label("", Text.SMALL, "muted"), N_("EBU R128, zwei Durchgänge")))
         switch_row = QHBoxLayout()
         switch_row.setSpacing(12)
         switch_row.addWidget(self.normalize_switch, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -142,10 +152,11 @@ class ExportTab(QWidget):
         self.vocals_switch.toggled.connect(lambda on: self._change(remove_vocals=on))
         vocal_texts = QVBoxLayout()
         vocal_texts.setSpacing(2)
-        vocal_texts.addWidget(Label(_("Gesang entfernen"), Text.BODY))
-        vocal_texts.addWidget(Label(_("Center-Kanal, nur Stereo"), Text.SMALL, "muted"))
-        self.vocals_hint = Badge(_(MONO_HINT))
-        self.vocals_hint.setToolTip(_(VOCAL_HINT_TIP))
+        vocal_texts.addWidget(translated(Label("", Text.BODY), N_("Gesang entfernen")))
+        vocal_texts.addWidget(
+            translated(Label("", Text.SMALL, "muted"), N_("Center-Kanal, nur Stereo"))
+        )
+        self.vocals_hint = translated(Badge(_(MONO_HINT)), tip=VOCAL_HINT_TIP)
         policy = self.vocals_hint.sizePolicy()
         policy.setRetainSizeWhenHidden(True)  # nothing moves when the hint appears
         self.vocals_hint.setSizePolicy(policy)
@@ -160,7 +171,7 @@ class ExportTab(QWidget):
         return column
 
     def _build_quality(self) -> QWidget:
-        column, layout = _column(_("QUALITÄT in kbit/s"))
+        column, layout = _column(N_("QUALITÄT in kbit/s"))
         self.quality_buttons: dict[int, RoundButton] = {}
         self._quality_group = QButtonGroup(self)
         buttons = QHBoxLayout()
@@ -174,15 +185,16 @@ class ExportTab(QWidget):
         buttons.addStretch(1)
         layout.addLayout(buttons)
         layout.addSpacing(14)
-        self.lossless_hint = Badge(_(LOSSLESS_HINT))
+        self.lossless_hint = translated(Badge(), LOSSLESS_HINT)
         policy = self.lossless_hint.sizePolicy()
         policy.setRetainSizeWhenHidden(True)  # nothing moves when the hint appears
         self.lossless_hint.setSizePolicy(policy)
         layout.addWidget(self.lossless_hint)
         layout.addStretch(1)
         # At the foot of the tab, level with the lower switch.
-        self.apply_button = PillButton(_(APPLY_TO_ALL), PillButton.Kind.ACTION)
-        self.apply_button.setToolTip(_(APPLY_TO_ALL_TIP))
+        self.apply_button = translated(
+            PillButton("", PillButton.Kind.ACTION), APPLY_TO_ALL, tip=APPLY_TO_ALL_TIP
+        )
         self.apply_button.setEnabled(False)
         self.apply_button.clicked.connect(self.applyToAllRequested)
         layout.addWidget(self.apply_button)
@@ -190,7 +202,7 @@ class ExportTab(QWidget):
         return column
 
     def _build_tempo(self) -> QWidget:
-        column, layout = _column(_("TEMPO"))
+        column, layout = _column(N_("TEMPO"))
         self.tempo_dial = TempoDial()
         self.tempo_dial.tempoChanged.connect(lambda tempo: self._change(tempo=tempo))
         self.tempo_value = Label("", Text.VALUE)

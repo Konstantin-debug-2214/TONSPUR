@@ -12,9 +12,14 @@ constants: translate them with ``_`` where they are shown, never at import). Tex
 ``str.format`` patterns with named fields, never f-strings, so that a translation can
 move the fields: ``_("{name} enthält keine Tonspur.").format(name=path.name)``.
 
-The language is chosen once per program run (``setup``): ``TONSPUR_LANG`` (``de`` or
-``en``) if set, otherwise the language of Windows if there is a catalogue for it,
-otherwise English.
+Texts that are kept and may be shown later, after the language has changed (the
+messages of exceptions, errors and notices of jobs), are made with ``Message``: it is
+translated each time it is shown, ``Message("{name} enthält keine Tonspur.", name=…)``.
+
+The language is chosen when the program starts (``setup``): ``TONSPUR_LANG`` (``de``
+or ``en``) if set, then the language the user chose in the interface (only the GUI
+has that setting), otherwise the language of Windows if there is a catalogue for it,
+otherwise English. The GUI may change it while it runs (``set_language``).
 """
 
 import ctypes
@@ -230,19 +235,40 @@ def system_language() -> str:
     return found if found in available_languages() else FALLBACK_LANGUAGE
 
 
-def requested_language() -> str:
-    """``TONSPUR_LANG`` if it names an available language, otherwise the system language."""
+def environment_language() -> str | None:
+    """The language ``TONSPUR_LANG`` asks for, None if it is not set or names no
+    available language (that is logged)."""
     wanted = os.environ.get(LANG_ENV, "").strip().lower()
     if wanted in available_languages():
         return wanted
     if wanted:
         logger.warning(
-            "%s=%s is not available (%s); using the system language",
+            "%s=%s is not available (%s); it is ignored",
             LANG_ENV,
             wanted,
             ", ".join(available_languages()),
         )
+    return None
+
+
+def requested_language(preferred: str | None = None) -> str:
+    """``TONSPUR_LANG`` if it names an available language, otherwise ``preferred`` (the
+    choice in the settings of the GUI; None = the system's) if available, otherwise
+    the system language."""
+    found = environment_language()
+    if found is not None:
+        return found
+    if preferred in available_languages():
+        assert preferred is not None
+        return preferred
     return system_language()
+
+
+def native_name(language: str) -> str:
+    """The name of ``language`` in capitals and in that language, as its catalogue has
+    it: "DEUTSCH", "ENGLISH". Shown like that whatever the language of the window."""
+    pgettext = load_translations(language).pgettext  # marks the text for the catalogues
+    return pgettext("the name of this language, in capitals, in this language", "DEUTSCH")
 
 
 _language: str | None = None
@@ -256,9 +282,10 @@ def set_language(language: str) -> None:
     _language = language
 
 
-def setup() -> str:
-    """Choose the language for this program run (``requested_language``); returns it."""
-    language = requested_language()
+def setup(preferred: str | None = None) -> str:
+    """Choose the language at the start of the program (``requested_language``);
+    returns it."""
+    language = requested_language(preferred)
     set_language(language)
     return language
 
@@ -308,3 +335,86 @@ def decimal(value: float, digits: int, *, sign: bool = False) -> str:
     text = f"{value:+.{digits}f}" if sign else f"{value:.{digits}f}"
     separator = pgettext("decimal separator", ",")
     return text.replace(".", separator).replace("-", "−")
+
+
+# --- Texts translated when they are shown --------------------------------------------
+
+
+class Number:
+    """A decimal number as a field of a ``Message``: shown with the decimal separator of
+    the language the message is shown in (``decimal``)."""
+
+    __slots__ = ("digits", "sign", "value")
+
+    def __init__(self, value: float, digits: int, *, sign: bool = False) -> None:
+        self.value, self.digits, self.sign = value, digits, sign
+
+    def __str__(self) -> str:
+        return decimal(self.value, self.digits, sign=self.sign)
+
+    def __format__(self, spec: str) -> str:
+        return format(str(self), spec)
+
+    def __repr__(self) -> str:
+        return f"Number({self.value!r}, {self.digits})"
+
+
+class Message:
+    """A text that is translated each time it is shown (``str``), not when it is made.
+
+    For texts that are kept and may be shown after the language has changed: the
+    message of an exception, the error and the notices of a job. ``text`` is a German
+    pattern as for ``_``, the fields are filled in when it is shown; a field that is a
+    Message, an exception carrying one or a ``Number`` follows the language too.
+
+    It compares equal to the string it shows, and ``in`` looks into that string.
+    """
+
+    __slots__ = ("_fields", "_suffix", "_text")
+
+    def __init__(self, text: str, /, **fields: object) -> None:
+        self._text: str | None = text
+        self._fields = fields
+        self._suffix = ""
+
+    @classmethod
+    def of(cls, value: object) -> "Message":
+        """``value`` as a message: a message stays itself; anything else, above all an
+        exception, shows ``str(value)`` at the moment it is shown."""
+        if isinstance(value, Message):
+            return value
+        message = cls("")
+        message._text, message._fields = None, {"value": value}
+        return message
+
+    def __add__(self, other: str) -> "Message":
+        """The message followed by ``other``, which is not translated (e.g. the last
+        lines ffmpeg wrote)."""
+        result = Message("")
+        result._text, result._fields = self._text, self._fields
+        result._suffix = self._suffix + other
+        return result
+
+    def __str__(self) -> str:
+        if self._text is None:
+            text = str(self._fields["value"])
+        else:
+            text = _(self._text).format(**self._fields)
+        return text + self._suffix
+
+    def __format__(self, spec: str) -> str:
+        return format(str(self), spec)
+
+    def __repr__(self) -> str:
+        return f"Message({str(self)!r})"
+
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, Message | str):
+            return str(self) == str(other)
+        return NotImplemented
+
+    def __hash__(self) -> int:
+        return hash(str(self))
+
+    def __contains__(self, part: str) -> bool:
+        return part in str(self)

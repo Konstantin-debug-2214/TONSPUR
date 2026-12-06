@@ -36,7 +36,7 @@ from tonspur.core.errors import (
     MetadataError,
 )
 from tonspur.core.ffmpeg import CREATIONFLAGS, find_binary
-from tonspur.core.i18n import N_, _
+from tonspur.core.i18n import N_, Message
 from tonspur.core.metadata import YEAR_PATTERN, Tags, read_tags, tags_from_probe
 from tonspur.core.probe import probe
 
@@ -93,7 +93,7 @@ DEFAULT_LIMIT = 10
 AUTO_APPLY_SCORE = 90
 """Score from which the best match is applied without asking (convert --lookup)."""
 
-# Only marked; translate with _() where they are shown or stored as a notice.
+# Only marked; shown with _() or kept as a notice with Message().
 UNAVAILABLE_NOTICE = N_("MusicBrainz nicht erreichbar, Metadaten aus der Quelldatei übernommen.")
 COVER_UNAVAILABLE_NOTICE = N_(
     "Cover Art Archive nicht erreichbar, es wurde kein Cover aus der Online-Suche übernommen."
@@ -191,10 +191,11 @@ def acoustid_key() -> str | None:
     return os.environ.get(ACOUSTID_KEY_ENV, "").strip() or None
 
 
-def unmatched_notice(name: str) -> str:
-    return _(
-        "Kein sicherer Online-Treffer für {name}, Metadaten aus der Quelldatei übernommen."
-    ).format(name=name)
+def unmatched_notice(name: str) -> Message:
+    return Message(
+        "Kein sicherer Online-Treffer für {name}, Metadaten aus der Quelldatei übernommen.",
+        name=name,
+    )
 
 
 # --- Matches -----------------------------------------------------------------

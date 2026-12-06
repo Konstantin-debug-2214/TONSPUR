@@ -21,7 +21,16 @@ from tonspur.core.metadata import Tags
 from tonspur.gui import theme
 from tonspur.gui.session import FileMetadata, LookupState
 from tonspur.gui.theme import Text
-from tonspur.gui.widgets import Badge, ElidedLabel, Icon, Label, PillButton, draw_icon, set_tone
+from tonspur.gui.widgets import (
+    Badge,
+    ElidedLabel,
+    Icon,
+    Label,
+    PillButton,
+    draw_icon,
+    set_tone,
+    translated,
+)
 
 # Only marked; translated where they are shown (tonspur.core.i18n).
 WAV_HINT = N_("WAV: Cover wird nicht gespeichert")
@@ -151,9 +160,9 @@ class MetadataTab(QWidget):
         self.cover = CoverView()
         self.cover_title = ElidedLabel(_(NO_COVER), Text.BODY)
         self.cover_details = ElidedLabel("", Text.SMALL, "muted")
-        self.replace_button = PillButton(_("Ersetzen"), PillButton.Kind.ACTION)
+        self.replace_button = translated(PillButton("", PillButton.Kind.ACTION), N_("Ersetzen"))
         self.replace_button.clicked.connect(self.replaceCoverRequested)
-        self.wav_hint = Badge(_(WAV_HINT))
+        self.wav_hint = translated(Badge(), WAV_HINT)
         policy = self.wav_hint.sizePolicy()
         policy.setRetainSizeWhenHidden(True)
         self.wav_hint.setSizePolicy(policy)
@@ -195,16 +204,18 @@ class MetadataTab(QWidget):
             self.fields[name] = edit
             cell = QVBoxLayout()
             cell.setSpacing(1)
-            cell.addWidget(Label(_(heading), Text.HEADING, "muted"))
+            cell.addWidget(translated(Label("", Text.HEADING, "muted"), heading))
             cell.addWidget(edit)
             grid.addLayout(cell, index // 2, index % 2)
         self.fields["year"].setValidator(
             QRegularExpressionValidator(QRegularExpression(r"\d{0,4}"), self)
         )
-        self.fields["year"].setPlaceholderText(_("JJJJ"))
+        translated(self.fields["year"], placeholder=N_("JJJJ"))
 
         self.status = _StatusLine()
-        self.search_button = PillButton(_("Erneut suchen"), PillButton.Kind.ACTION, Icon.REFRESH)
+        self.search_button = translated(
+            PillButton("", PillButton.Kind.ACTION, Icon.REFRESH), N_("Erneut suchen")
+        )
         self.search_button.clicked.connect(self.searchRequested)
 
         # The switch itself sits in the footer of the window (docs/design.md).
@@ -230,6 +241,10 @@ class MetadataTab(QWidget):
         self.set_wav_target(False)
         self._entry: FileMetadata | None = None
         self.show_metadata(None)
+
+    def retranslate(self) -> None:
+        """Set the texts that depend on the file anew, in the current language."""
+        self.show_metadata(self._entry)
 
     def set_online_search(self, on: bool) -> None:
         """Show whether the online search is on: off, "Erneut suchen" is locked and the
