@@ -1,0 +1,66 @@
+name: Bug report
+description: Something in Tonspur does not work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for taking the time to report a bug. Reports in German are welcome too –
+        Meldungen auf Deutsch sind ebenfalls willkommen.
+
+        Please do not attach audio or video files that you are not allowed to share.
+  - type: input
+    id: version
+    attributes:
+      label: Tonspur version
+      description: Click the **i** button in the top right corner of the window, or run `tonspur --version`.
+      placeholder: "1.0.0"
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: Press Win + R, type `winver` and press Enter.
+      placeholder: "Windows 11 24H2 (build 26100)"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you do?
+      description: The steps that lead to the problem, one per line.
+      placeholder: |
+        1. Added a video file to the queue
+        2. Chose M4A, 320 kbit/s
+        3. Clicked the convert button in the bottom right corner
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened?
+      description: Include the exact wording of any error message.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+  - type: input
+    id: source-format
+    attributes:
+      label: Format of the source file
+      description: File type and, if you know them, codec, sample rate and channels.
+      placeholder: "MP4 video, AAC stereo, 48 kHz"
+    validations:
+      required: true
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Screenshot (optional)
+      description: Drag an image into this field.
+    validations:
+      required: false

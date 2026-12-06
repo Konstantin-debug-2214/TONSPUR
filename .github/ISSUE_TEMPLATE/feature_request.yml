@@ -1,0 +1,23 @@
+name: Feature request
+description: Suggest an idea for Tonspur.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for your idea. Please check the Roadmap in the README first; it may
+        already be planned. Suggestions in German are welcome too – Vorschläge auf Deutsch
+        sind ebenfalls willkommen.
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like Tonspur to do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why would it help you?
+      description: What you are trying to get done, and how you do it today.
+    validations:
+      required: false
