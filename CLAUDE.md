@@ -70,6 +70,7 @@ src/tonspur/
 | `metadata.py` | Tags lesen und schreiben mit mutagen |
 | `cover.py` | Cover lesen und einbetten |
 | `lookup.py` | MusicBrainz, AcoustID, Cover Art Archive |
+| `i18n.py` | Übersetzungen mit gettext: Kataloge `tonspur/locale/<sprache>.po` (im Speicher übersetzt), Markierungen `_`, `ngettext`, `pgettext`, `N_`, Wahl der Sprache, `decimal` |
 
 ### GUI-Module
 
@@ -242,7 +243,8 @@ src/tonspur/
 ## Konventionen
 
 - Python 3.12+, Typ-Hints überall, `pathlib.Path` statt String-Pfaden.
-- Bezeichner und Kommentare auf Englisch, UI-Texte auf Deutsch.
+- Bezeichner und Kommentare auf Englisch, UI-Texte im Code auf Deutsch (Quellsprache)
+  und immer über das Übersetzungssystem (siehe „Übersetzungen“).
 - ffmpeg immer mit Argumentliste aufrufen, nie `shell=True`. Unter Windows
   `creationflags=subprocess.CREATE_NO_WINDOW` setzen, damit keine Konsolenfenster
   aufpoppen. Pfade mit Umlauten und Leerzeichen mittesten.
@@ -259,6 +261,40 @@ src/tonspur/
   und mitgelieferte Programme müssen GPL-kompatibel sein; vor dem Aufnehmen die Lizenz
   prüfen.
 
+## Übersetzungen
+
+`tonspur/core/i18n.py` (gettext aus der Standardbibliothek, Qt-frei) übersetzt core, CLI
+und GUI gemeinsam. Quellsprache im Code ist Deutsch; jede weitere Sprache ist genau eine
+Datei `src/tonspur/locale/<sprache>.po` (derzeit `en.po`) und braucht sonst nichts. Die
+Kataloge werden beim Start im Speicher übersetzt, kompilierte `.mo`-Dateien gibt es nicht.
+
+- **Jeder neue Text für den Nutzer läuft über das Übersetzungssystem**: Oberfläche,
+  Tooltips, Menüs, Hinweise, Statuspillen, Fehlermeldungen aus `core`, Ausgaben und Hilfe
+  der CLI. `_("…")` übersetzt, `ngettext("1 Datei", "{count} Dateien", n)` für
+  Mehrzahl, `pgettext(context, "…")` für kurze mehrdeutige Texte, `N_("…")` markiert
+  Konstanten, die erst beim Anzeigen mit `_(KONSTANTE)` übersetzt werden. Nie beim
+  Import übersetzen. Muster mit benannten Feldern und `.format(...)`, keine f-Strings
+  in `_()`, keine zusammengesetzten Satzteile (lieber zwei ganze Sätze). Dezimalzahlen
+  über `i18n.decimal` (Komma bzw. Punkt).
+- Nicht übersetzt: TONSPUR, „TS · 1“, Namen der Dienste und Formate, Log-Meldungen
+  (Englisch) und Dateinamen. Dateinamen von Ausschnitten folgen der Sprache
+  („– Ausschnitt 00.10–00.31“, englisch „– Clip 00.10–00.31“).
+- **Übersetzung gehört zur Definition of Done.** Nach jeder Textänderung
+  `uv run python tests/i18n_catalog.py` (nimmt neue Texte mit leerer Übersetzung auf,
+  entfernt verschwundene) und jede leere `msgstr` in `en.po` füllen. `tests/test_i18n.py`
+  schlägt fehl, solange ein Text keine Übersetzung hat, Platzhalter nicht stimmen oder ein
+  deutsch aussehendes Literal am Übersetzungssystem vorbeigeht. Neue Sprache:
+  `uv run python tests/i18n_catalog.py fr`, dann übersetzen und `Plural-Forms` prüfen.
+- **Sprache:** einmal pro Programmlauf (`i18n.setup()` in `cli.main` und `gui.app.main`):
+  `TONSPUR_LANG` (`de`/`en`) überschreibt, sonst die Windows-Sprache, wenn es einen
+  Katalog dafür gibt, sonst Englisch. Die Auswahl in den Einstellungen folgt in Teil 2.
+- Die GUI lädt zusätzlich die Qt-Übersetzungen (`qtbase`, `qtmultimedia`;
+  `app.install_qt_translations`), damit Standarddialoge und das Menü eines Textfelds in
+  derselben Sprache erscheinen. PyInstaller bündelt sie selbst, die `.po`-Dateien stehen
+  in der Spec unter `datas`.
+- Englische Texte sind amerikanisches Englisch. Großgeschriebene Überschriften und Pillen
+  bleiben großgeschrieben; neue Texte in beiden Sprachen auf Platz prüfen (Screenshots).
+
 ## Tests
 
 - Testaudio wird in Fixtures per ffmpeg erzeugt
@@ -272,10 +308,16 @@ src/tonspur/
   ein Fall ohne `slow`, damit der schnelle Lauf jedes Verhalten einmal abdeckt.
 - Layout-Prüfung: Fenster mit `QWidget.grab()` als PNG speichern und mit den
   Referenzbildern in `docs/design/` vergleichen, auch mit `QT_SCALE_FACTOR=1.5`.
-  `uv run python tests/gui/screenshots.py docs/screenshots` schreibt die Bilder (mit
-  `QT_SCALE_FACTOR=1.5` ein zweites Mal); die Tests in `tests/gui/` rufen dasselbe Skript
-  für beide Skalierungen auf und prüfen mit `support.layout_problems`, dass nichts
-  abgeschnitten ist und keine Scrollbar erscheint.
+  `$env:TONSPUR_LANG="de"; uv run python tests/gui/screenshots.py docs/screenshots/de`
+  schreibt die Bilder (mit `QT_SCALE_FACTOR=1.5` ein zweites Mal, ebenso mit `en` nach
+  `docs/screenshots/en`; das README zeigt die englische Fassung). Die Tests in
+  `tests/gui/` rufen dasselbe Skript für beide Sprachen und beide Skalierungen auf und
+  prüfen mit `support.layout_problems`, dass nichts abgeschnitten ist und keine
+  Scrollbar erscheint, in Englisch zusätzlich, dass kein sichtbarer Text deutsch ist
+  (`support.visible_texts`, `i18n_catalog.untranslated`).
+- Die Tests laufen auf Deutsch, egal in welcher Sprache Windows läuft
+  (`tests/conftest.py` setzt `TONSPUR_LANG=de`); Tests einer anderen Sprache schalten mit
+  `i18n.set_language` bzw. `TONSPUR_LANG` um, die Fixture `_german` stellt danach zurück.
 - GUI-Tests laufen ohne sichtbares Fenster (`QT_QPA_PLATFORM=offscreen`) und ohne
   pytest-qt; Online-Suche über `support.FakeLookup`. Kein Test gibt Ton aus: die Fixture
   `sinks` ersetzt `player.create_sink` durch `support.FakeSink`, dessen Zeit nur über

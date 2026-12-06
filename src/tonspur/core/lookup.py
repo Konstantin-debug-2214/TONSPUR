@@ -36,6 +36,7 @@ from tonspur.core.errors import (
     MetadataError,
 )
 from tonspur.core.ffmpeg import CREATIONFLAGS, find_binary
+from tonspur.core.i18n import N_, _
 from tonspur.core.metadata import YEAR_PATTERN, Tags, read_tags, tags_from_probe
 from tonspur.core.probe import probe
 
@@ -92,8 +93,9 @@ DEFAULT_LIMIT = 10
 AUTO_APPLY_SCORE = 90
 """Score from which the best match is applied without asking (convert --lookup)."""
 
-UNAVAILABLE_NOTICE = "MusicBrainz nicht erreichbar, Metadaten aus der Quelldatei übernommen."
-COVER_UNAVAILABLE_NOTICE = (
+# Only marked; translate with _() where they are shown or stored as a notice.
+UNAVAILABLE_NOTICE = N_("MusicBrainz nicht erreichbar, Metadaten aus der Quelldatei übernommen.")
+COVER_UNAVAILABLE_NOTICE = N_(
     "Cover Art Archive nicht erreichbar, es wurde kein Cover aus der Online-Suche übernommen."
 )
 
@@ -190,7 +192,9 @@ def acoustid_key() -> str | None:
 
 
 def unmatched_notice(name: str) -> str:
-    return f"Kein sicherer Online-Treffer für {name}, Metadaten aus der Quelldatei übernommen."
+    return _(
+        "Kein sicherer Online-Treffer für {name}, Metadaten aus der Quelldatei übernommen."
+    ).format(name=name)
 
 
 # --- Matches -----------------------------------------------------------------
@@ -755,7 +759,7 @@ class LookupService:
         error.
         """
         deadline = self._clock() + RESPONSE_DEADLINE
-        for _ in range(_MAX_REDIRECTS + 1):
+        for _redirect in range(_MAX_REDIRECTS + 1):
             if self._clock() > deadline:
                 raise ResponseLimitError(_too_slow(), request=request)
             response = self._client.send(request, stream=True)

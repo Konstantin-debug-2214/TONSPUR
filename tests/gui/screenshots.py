@@ -1,10 +1,13 @@
 """Render the main window to PNG files, to compare with the mockups in docs/design/.
 
-    uv run python tests/gui/screenshots.py docs/screenshots
+    $env:TONSPUR_LANG = "de"; uv run python tests/gui/screenshots.py docs/screenshots/de
+    $env:TONSPUR_LANG = "en"; uv run python tests/gui/screenshots.py docs/screenshots/en
 
-The scale comes from QT_SCALE_FACTOR (1 or 1.5) and ends up in the file names. The
-window shows generated demo files; the online search is faked, nothing is sent.
-Prints a JSON report with the size and the layout problems of every picture.
+The language comes from TONSPUR_LANG (else the language of Windows), the scale from
+QT_SCALE_FACTOR (1 or 1.5), which ends up in the file names. The window shows generated
+demo files; the online search is faked, nothing is sent. Prints a JSON report with the
+size and the problems of every picture: everything cut off or overlapping and, in a
+translation, every text that is still German.
 """
 
 import json
@@ -25,10 +28,13 @@ from support import (  # noqa: E402
     drag,
     footer_problems,
     layout_problems,
+    visible_texts,
     wait_until,
 )
 
-from tonspur.core import lookup  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from i18n_catalog import untranslated  # noqa: E402
+from tonspur.core import i18n, lookup  # noqa: E402
 from tonspur.core.ffmpeg import find_binary  # noqa: E402
 from tonspur.core.formats import AudioFormat  # noqa: E402
 from tonspur.core.jobs import JobState  # noqa: E402
@@ -42,6 +48,11 @@ DEMO_DURATION = 232  # 03:52, as in the mockup
 # A tone that swells and fades, so the waveform has a shape.
 DEMO_SIGNAL = "(0.3+0.2*sin(2*PI*t/47)+0.15*sin(2*PI*t/13)+0.1*sin(2*PI*t/5))*sin(2*PI*220*t)"
 DEMO_TRIM = (41.0, 208.0)  # 00:41 and 03:28, as in the mockup
+LONG_FOLDER = {
+    "de": "Konvertiert für die lange Autofahrt am Wochenende",
+    "en": "Converted for the long drive at the weekend",
+}
+"""A target folder with a long name, in the language of the window."""
 
 
 def demo_cover() -> bytes:
@@ -83,6 +94,7 @@ def render(out_dir: Path) -> dict[str, dict[str, object]]:
     app = QApplication.instance() or QApplication(sys.argv)
     assert isinstance(app, QApplication)
     prepare(app)
+    language = i18n.language()
     scale = app.devicePixelRatio()
     suffix = f"@{scale:g}x"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -115,9 +127,13 @@ def render(out_dir: Path) -> dict[str, dict[str, object]]:
                 painter = QPainter(pixmap)
                 painter.drawPixmap(corner, popup.grab())
                 painter.end()
+            if language != i18n.SOURCE_LANGUAGE:
+                texts = visible_texts(window)
+                problems += [f"not translated: {text!r}" for text in untranslated(texts, language)]
             pixmap.save(str(out_dir / f"{name}{suffix}.png"))
             report[name] = {
                 "file": f"{name}{suffix}.png",
+                "language": language,
                 "pixels": [pixmap.width(), pixmap.height()],
                 "logical": [window.width(), window.height()],
                 "problems": problems,
@@ -174,7 +190,7 @@ def render(out_dir: Path) -> dict[str, dict[str, object]]:
         # Off: nothing is searched, the status line points to the footer. The footer at
         # its widest, with a long target folder: nothing overlaps.
         window.online_switch.click()
-        long_folder = Path(folder) / "Konvertiert für die lange Autofahrt am Wochenende"
+        long_folder = Path(folder) / LONG_FOLDER.get(language, LONG_FOLDER["en"])
         long_folder.mkdir()
         window.set_target_folder(long_folder)
         shoot("metadaten-suche-aus")

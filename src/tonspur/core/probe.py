@@ -8,6 +8,7 @@ from typing import Any
 
 from tonspur.core.errors import FfmpegError, ProbeError
 from tonspur.core.ffmpeg import run_ffprobe
+from tonspur.core.i18n import _
 
 logger = logging.getLogger(__name__)
 
@@ -148,20 +149,23 @@ def probe(path: Path) -> ProbeResult:
     Raises ProbeError if the file does not exist or is not a readable media file.
     """
     if not path.is_file():
-        raise ProbeError(f"Datei nicht gefunden: {path}", path)
+        raise ProbeError(_("Datei nicht gefunden: {path}").format(path=path), path)
     try:
         output = run_ffprobe(
             ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", path]
         )
     except FfmpegError as exc:
-        raise ProbeError(f"{path.name} lässt sich nicht lesen: {exc}", path) from exc
+        raise ProbeError(
+            _("{name} lässt sich nicht lesen: {error}").format(name=path.name, error=exc), path
+        ) from exc
 
+    unexpected = _("Unerwartete Antwort von ffprobe für {name}.").format(name=path.name)
     try:
         data = json.loads(output)
     except json.JSONDecodeError as exc:
-        raise ProbeError(f"Unerwartete Antwort von ffprobe für {path.name}.", path) from exc
+        raise ProbeError(unexpected, path) from exc
     if not isinstance(data, dict):
-        raise ProbeError(f"Unerwartete Antwort von ffprobe für {path.name}.", path)
+        raise ProbeError(unexpected, path)
 
     result = parse_probe_output(path, data)
     logger.debug("Probed %s: %s", path, result)

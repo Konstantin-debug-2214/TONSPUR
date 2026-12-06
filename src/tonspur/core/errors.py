@@ -1,9 +1,12 @@
 """Exceptions raised by tonspur.core.
 
-Messages are user-facing (German), because GUI and CLI show them directly.
+Messages are user-facing and translated (tonspur.core.i18n), because GUI and CLI show
+them directly.
 """
 
 from pathlib import Path
+
+from tonspur.core.i18n import _
 
 
 class TonspurError(Exception):
@@ -15,8 +18,10 @@ class FfmpegNotFoundError(TonspurError):
 
     def __init__(self, name: str) -> None:
         super().__init__(
-            f"{name} wurde nicht gefunden. Lege {name} in den Ordner vendor/ "
-            "oder installiere es so, dass es im PATH liegt."
+            _(
+                "{name} wurde nicht gefunden. Lege {name} in den Ordner vendor/ "
+                "oder installiere es so, dass es im PATH liegt."
+            ).format(name=name)
         )
         self.name = name
 
@@ -55,7 +60,7 @@ class LookupUnavailableError(TonspurError):
     or answered with something unusable."""
 
     def __init__(self, service: str) -> None:
-        super().__init__(f"{service} nicht erreichbar.")
+        super().__init__(_("{service} nicht erreichbar.").format(service=service))
         self.service = service
 
 
@@ -63,4 +68,4 @@ class CancelledError(TonspurError):
     """A job was cancelled by the user."""
 
     def __init__(self) -> None:
-        super().__init__("Abgebrochen.")
+        super().__init__(_("Abgebrochen."))

@@ -29,7 +29,7 @@ def examples() -> list[str]:
 def test_every_local_link_and_picture_exists() -> None:
     targets = local_targets()
 
-    assert "docs/screenshots/export@1.5x.png" in targets
+    assert "docs/screenshots/en/export@1.5x.png" in targets
     assert "docs/projektbericht.md" in targets
     missing = [target for target in targets if not (ROOT / target).exists()]
     assert missing == []

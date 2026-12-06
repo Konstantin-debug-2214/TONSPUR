@@ -15,6 +15,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
 
 from tonspur.core.cover import Cover
+from tonspur.core.i18n import N_, _
 from tonspur.core.lookup import UNAVAILABLE_NOTICE
 from tonspur.core.metadata import Tags
 from tonspur.gui import theme
@@ -22,24 +23,40 @@ from tonspur.gui.session import FileMetadata, LookupState
 from tonspur.gui.theme import Text
 from tonspur.gui.widgets import Badge, ElidedLabel, Icon, Label, PillButton, draw_icon, set_tone
 
-WAV_HINT = "WAV: Cover wird nicht gespeichert"
-NO_COVER = "Kein Cover"
+# Only marked; translated where they are shown (tonspur.core.i18n).
+WAV_HINT = N_("WAV: Cover wird nicht gespeichert")
+NO_COVER = N_("Kein Cover")
 
 STATUS_TEXTS = {
     LookupState.WAITING: "",
-    LookupState.SEARCHING: "Suche bei MusicBrainz …",
-    LookupState.FOUND: "automatisch gefunden über MusicBrainz",
-    LookupState.NOT_FOUND: "Kein sicherer Treffer bei MusicBrainz, Metadaten aus der Quelldatei",
-    LookupState.UNAVAILABLE: UNAVAILABLE_NOTICE.rstrip("."),
-    LookupState.OFF: "Online-Suche ausgeschaltet – in der Fußzeile einschalten",
+    LookupState.SEARCHING: N_("Suche bei MusicBrainz …"),
+    LookupState.FOUND: N_("automatisch gefunden über MusicBrainz"),
+    LookupState.NOT_FOUND: N_(
+        "Kein sicherer Treffer bei MusicBrainz, Metadaten aus der Quelldatei"
+    ),
+    LookupState.UNAVAILABLE: UNAVAILABLE_NOTICE,
+    LookupState.OFF: N_("Online-Suche ausgeschaltet – in der Fußzeile einschalten"),
 }
+
+
+def status_text(state: LookupState) -> str:
+    """The status line of the online search in the current language."""
+    text = STATUS_TEXTS[state]
+    return _(text).rstrip(".") if text else ""
+
+
 _STATUS_TONES = {LookupState.FOUND: "ok", LookupState.UNAVAILABLE: "accent"}
 
 _LEFT_WIDTH = 294  # cover, its texts and the WAV hint
 _COVER_GAP = 16
 _CHECK_WIDTH = 18  # room for the check mark in front of the status text
 
-_FIELDS = (("artist", "INTERPRET"), ("title", "TITEL"), ("album", "ALBUM"), ("year", "JAHR"))
+_FIELDS = (
+    ("artist", N_("INTERPRET")),
+    ("title", N_("TITEL")),
+    ("album", N_("ALBUM")),
+    ("year", N_("JAHR")),
+)
 
 
 class CoverView(QWidget):
@@ -81,7 +98,7 @@ class CoverView(QWidget):
         else:
             painter.setFont(theme.font(Text.HEADING))
             painter.setPen(QColor(theme.BAR_OFF))
-            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "KEIN COVER")
+            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, _("KEIN COVER"))
         painter.setPen(QPen(QColor(theme.LINE), 1))
         painter.drawPath(shape)
 
@@ -108,7 +125,7 @@ class _StatusLine(QWidget):
         layout = self.layout()
         assert layout is not None
         layout.setContentsMargins(left, 0, 0, 0)
-        self.label.setText(STATUS_TEXTS[state])
+        self.label.setText(status_text(state))
         set_tone(self.label, _STATUS_TONES.get(state, "muted"))
         self.update()
 
@@ -132,11 +149,11 @@ class MetadataTab(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
 
         self.cover = CoverView()
-        self.cover_title = ElidedLabel(NO_COVER, Text.BODY)
+        self.cover_title = ElidedLabel(_(NO_COVER), Text.BODY)
         self.cover_details = ElidedLabel("", Text.SMALL, "muted")
-        self.replace_button = PillButton("Ersetzen", PillButton.Kind.ACTION)
+        self.replace_button = PillButton(_("Ersetzen"), PillButton.Kind.ACTION)
         self.replace_button.clicked.connect(self.replaceCoverRequested)
-        self.wav_hint = Badge(WAV_HINT)
+        self.wav_hint = Badge(_(WAV_HINT))
         policy = self.wav_hint.sizePolicy()
         policy.setRetainSizeWhenHidden(True)
         self.wav_hint.setSizePolicy(policy)
@@ -178,16 +195,16 @@ class MetadataTab(QWidget):
             self.fields[name] = edit
             cell = QVBoxLayout()
             cell.setSpacing(1)
-            cell.addWidget(Label(heading, Text.HEADING, "muted"))
+            cell.addWidget(Label(_(heading), Text.HEADING, "muted"))
             cell.addWidget(edit)
             grid.addLayout(cell, index // 2, index % 2)
         self.fields["year"].setValidator(
             QRegularExpressionValidator(QRegularExpression(r"\d{0,4}"), self)
         )
-        self.fields["year"].setPlaceholderText("JJJJ")
+        self.fields["year"].setPlaceholderText(_("JJJJ"))
 
         self.status = _StatusLine()
-        self.search_button = PillButton("Erneut suchen", PillButton.Kind.ACTION, Icon.REFRESH)
+        self.search_button = PillButton(_("Erneut suchen"), PillButton.Kind.ACTION, Icon.REFRESH)
         self.search_button.clicked.connect(self.searchRequested)
 
         # The switch itself sits in the footer of the window (docs/design.md).
@@ -256,11 +273,11 @@ class MetadataTab(QWidget):
         cover = entry.cover if entry is not None else None
         size = self.cover.set_cover(cover)
         if entry is None or size is None:
-            self.cover_title.setFullText(NO_COVER)
+            self.cover_title.setFullText(_(NO_COVER))
             self.cover_details.setFullText("")
             return
-        self.cover_title.setFullText(entry.tags.album or entry.tags.title or "Cover")
-        origin = entry.cover_origin.value if entry.cover_origin is not None else ""
+        self.cover_title.setFullText(entry.tags.album or entry.tags.title or _("Cover"))
+        origin = _(entry.cover_origin.value) if entry.cover_origin is not None else ""
         self.cover_details.setFullText(f"{size.width()} × {size.height()} · {origin}")
 
     def _on_edited(self) -> None:

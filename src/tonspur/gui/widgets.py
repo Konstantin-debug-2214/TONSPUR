@@ -19,6 +19,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QAbstractButton, QFrame, QLabel, QSizePolicy, QWidget
 
+from tonspur.core.i18n import _
 from tonspur.gui import theme
 from tonspur.gui.theme import Text
 
@@ -619,7 +620,7 @@ class TempoDial(QWidget):
         self.setMouseTracking(True)
         self.setCursor(Qt.CursorShape.SizeAllCursor)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setToolTip("Ziehen, Mausrad oder Pfeiltasten; Klick auf die Mitte setzt zurück")
+        self.setToolTip(_("Ziehen, Mausrad oder Pfeiltasten; Klick auf die Mitte setzt zurück"))
 
     def centre(self) -> QPointF:
         """Middle of the knob, where the reset dot is."""

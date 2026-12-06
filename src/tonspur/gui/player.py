@@ -11,6 +11,7 @@ from PySide6.QtCore import QIODevice, QObject, QTimer, Signal
 from PySide6.QtMultimedia import QAudio, QAudioFormat, QAudioSink, QMediaDevices
 
 from tonspur.core.errors import TonspurError
+from tonspur.core.i18n import _
 from tonspur.core.preview import Preview, apply_gain
 
 logger = logging.getLogger(__name__)
@@ -31,11 +32,12 @@ def create_sink(audio_format: QAudioFormat) -> QAudioSink:
     """
     device = QMediaDevices.defaultAudioOutput()
     if device.isNull():
-        raise PlaybackError("Kein Audiogerät für die Wiedergabe gefunden.")
+        raise PlaybackError(_("Kein Audiogerät für die Wiedergabe gefunden."))
     if not device.isFormatSupported(audio_format):
         raise PlaybackError(
-            f"Das Audiogerät unterstützt {audio_format.sampleRate()} Hz mit "
-            f"{audio_format.channelCount()} Kanälen nicht."
+            _("Das Audiogerät unterstützt {rate} Hz mit {channels} Kanälen nicht.").format(
+                rate=audio_format.sampleRate(), channels=audio_format.channelCount()
+            )
         )
     return QAudioSink(device, audio_format)
 
@@ -144,7 +146,7 @@ class Player(QObject):
         sink = create_sink(audio_format)
         device = PcmDevice(preview, round(offset * preview.sample_rate))
         if not device.open(QIODevice.OpenModeFlag.ReadOnly):
-            raise PlaybackError("Die Vorschau konnte nicht geöffnet werden.")
+            raise PlaybackError(_("Die Vorschau konnte nicht geöffnet werden."))
 
         self._preview, self._sink, self._device, self._base = preview, sink, device, offset
         sink.stateChanged.connect(lambda state, sink=sink: self._on_state(sink, state))

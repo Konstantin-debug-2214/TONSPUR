@@ -1,20 +1,35 @@
 """Shared fixtures. Test media is generated with ffmpeg's lavfi sources."""
 
+import os
 import subprocess
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 
 import httpx
 import pytest
 
 from binaries import REQUIRE_BINARIES_ENV, binaries_required
-from tonspur.core import lookup
+from tonspur.core import i18n, lookup
 from tonspur.core.errors import FfmpegNotFoundError
 from tonspur.core.ffmpeg import find_binary
 
 # Generated files go into a folder with umlauts and spaces, so every test
 # exercises such paths.
 MEDIA_DIR_NAME = "Testmedien mit Ümläuten"
+
+# The tests expect the texts in German, the source language, whatever the language of
+# the machine (GitHub's runners are English); subprocesses inherit it. Tests of other
+# languages switch with i18n.set_language or TONSPUR_LANG.
+os.environ[i18n.LANG_ENV] = i18n.SOURCE_LANGUAGE
+i18n.set_language(i18n.SOURCE_LANGUAGE)
+
+
+@pytest.fixture(autouse=True)
+def _german() -> Iterator[None]:
+    """Every test starts in German and leaves German behind."""
+    i18n.set_language(i18n.SOURCE_LANGUAGE)
+    yield
+    i18n.set_language(i18n.SOURCE_LANGUAGE)
 
 
 def _ffmpeg_available() -> bool:

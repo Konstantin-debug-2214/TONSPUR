@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QVBoxLayout, QWidget
 
 from tonspur.core.convert import semitones
 from tonspur.core.formats import FORMATS, QUALITY_LEVELS, AudioFormat
+from tonspur.core.i18n import N_, _, decimal
 from tonspur.gui import theme
 from tonspur.gui.session import ExportOptions
 from tonspur.gui.theme import Text
@@ -22,27 +23,28 @@ from tonspur.gui.widgets import (
     set_tone,
 )
 
-LOSSLESS_HINT = "verlustfrei, kein Regler nötig"
-APPLY_TO_ALL = "Auf alle anwenden"
-APPLY_TO_ALL_TIP = "Überträgt diese Export-Einstellungen auf alle Zeilen der Warteschlange"
-ORIGINAL_TEMPO_NOTE = "Originaltempo\nMitte setzt zurück"  # two lines on purpose
-MONO_HINT = "Mono: nicht möglich"
-NOT_STEREO_HINT = "Kein Stereo: nicht möglich"
-VOCAL_HINT_TIP = (
+# Only marked; translated where they are shown (tonspur.core.i18n).
+LOSSLESS_HINT = N_("verlustfrei, kein Regler nötig")
+APPLY_TO_ALL = N_("Auf alle anwenden")
+APPLY_TO_ALL_TIP = N_("Überträgt diese Export-Einstellungen auf alle Zeilen der Warteschlange")
+ORIGINAL_TEMPO_NOTE = N_("Originaltempo\nMitte setzt zurück")  # two lines on purpose
+MONO_HINT = N_("Mono: nicht möglich")
+NOT_STEREO_HINT = N_("Kein Stereo: nicht möglich")
+VOCAL_HINT_TIP = N_(
     "Gesang entfernen braucht eine Stereodatei. Diese Datei wird ohne die "
     "Gesangsentfernung abgespielt und konvertiert."
 )
 
 
 def format_tempo(tempo: float) -> str:
-    return f"{tempo:.2f}×".replace(".", ",")
+    return f"{decimal(tempo, 2)}×"
 
 
 def tempo_note(tempo: float) -> str:
     if tempo == 1.0:
-        return ORIGINAL_TEMPO_NOTE
-    change = f"{semitones(tempo):+.1f}".replace(".", ",").replace("-", "−")
-    return f"Tonhöhe {change} Halbtöne"
+        return _(ORIGINAL_TEMPO_NOTE)
+    change = decimal(semitones(tempo), 1, sign=True)
+    return _("Tonhöhe {change} Halbtöne").format(change=change)
 
 
 def _column(heading: str) -> tuple[QWidget, QVBoxLayout]:
@@ -98,7 +100,7 @@ class ExportTab(QWidget):
     # --- Columns ------------------------------------------------------------
 
     def _build_format(self) -> QWidget:
-        column, layout = _column("FORMAT")
+        column, layout = _column(_("FORMAT"))
         self.format_buttons: dict[AudioFormat, PillButton] = {}
         self._format_group = QButtonGroup(self)
         pills = QHBoxLayout()
@@ -126,8 +128,8 @@ class ExportTab(QWidget):
         self.normalize_switch.toggled.connect(lambda on: self._change(normalize=on))
         texts = QVBoxLayout()
         texts.setSpacing(2)
-        texts.addWidget(Label("Lautstärke normalisieren", Text.BODY))
-        texts.addWidget(Label("EBU R128, zwei Durchgänge", Text.SMALL, "muted"))
+        texts.addWidget(Label(_("Lautstärke normalisieren"), Text.BODY))
+        texts.addWidget(Label(_("EBU R128, zwei Durchgänge"), Text.SMALL, "muted"))
         switch_row = QHBoxLayout()
         switch_row.setSpacing(12)
         switch_row.addWidget(self.normalize_switch, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -140,10 +142,10 @@ class ExportTab(QWidget):
         self.vocals_switch.toggled.connect(lambda on: self._change(remove_vocals=on))
         vocal_texts = QVBoxLayout()
         vocal_texts.setSpacing(2)
-        vocal_texts.addWidget(Label("Gesang entfernen", Text.BODY))
-        vocal_texts.addWidget(Label("Center-Kanal, nur Stereo", Text.SMALL, "muted"))
-        self.vocals_hint = Badge(MONO_HINT)
-        self.vocals_hint.setToolTip(VOCAL_HINT_TIP)
+        vocal_texts.addWidget(Label(_("Gesang entfernen"), Text.BODY))
+        vocal_texts.addWidget(Label(_("Center-Kanal, nur Stereo"), Text.SMALL, "muted"))
+        self.vocals_hint = Badge(_(MONO_HINT))
+        self.vocals_hint.setToolTip(_(VOCAL_HINT_TIP))
         policy = self.vocals_hint.sizePolicy()
         policy.setRetainSizeWhenHidden(True)  # nothing moves when the hint appears
         self.vocals_hint.setSizePolicy(policy)
@@ -158,7 +160,7 @@ class ExportTab(QWidget):
         return column
 
     def _build_quality(self) -> QWidget:
-        column, layout = _column("QUALITÄT in kbit/s")
+        column, layout = _column(_("QUALITÄT in kbit/s"))
         self.quality_buttons: dict[int, RoundButton] = {}
         self._quality_group = QButtonGroup(self)
         buttons = QHBoxLayout()
@@ -172,15 +174,15 @@ class ExportTab(QWidget):
         buttons.addStretch(1)
         layout.addLayout(buttons)
         layout.addSpacing(14)
-        self.lossless_hint = Badge(LOSSLESS_HINT)
+        self.lossless_hint = Badge(_(LOSSLESS_HINT))
         policy = self.lossless_hint.sizePolicy()
         policy.setRetainSizeWhenHidden(True)  # nothing moves when the hint appears
         self.lossless_hint.setSizePolicy(policy)
         layout.addWidget(self.lossless_hint)
         layout.addStretch(1)
         # At the foot of the tab, level with the lower switch.
-        self.apply_button = PillButton(APPLY_TO_ALL, PillButton.Kind.ACTION)
-        self.apply_button.setToolTip(APPLY_TO_ALL_TIP)
+        self.apply_button = PillButton(_(APPLY_TO_ALL), PillButton.Kind.ACTION)
+        self.apply_button.setToolTip(_(APPLY_TO_ALL_TIP))
         self.apply_button.setEnabled(False)
         self.apply_button.clicked.connect(self.applyToAllRequested)
         layout.addWidget(self.apply_button)
@@ -188,7 +190,7 @@ class ExportTab(QWidget):
         return column
 
     def _build_tempo(self) -> QWidget:
-        column, layout = _column("TEMPO")
+        column, layout = _column(_("TEMPO"))
         self.tempo_dial = TempoDial()
         self.tempo_dial.tempoChanged.connect(lambda tempo: self._change(tempo=tempo))
         self.tempo_value = Label("", Text.VALUE)
@@ -221,7 +223,7 @@ class ExportTab(QWidget):
 
     def _show_vocals_hint(self) -> None:
         channels = self._source_channels
-        self.vocals_hint.setText(MONO_HINT if channels == 1 else NOT_STEREO_HINT)
+        self.vocals_hint.setText(_(MONO_HINT if channels == 1 else NOT_STEREO_HINT))
         self.vocals_hint.setVisible(
             self._options.remove_vocals and channels is not None and channels != 2
         )

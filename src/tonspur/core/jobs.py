@@ -20,6 +20,7 @@ from tonspur.core.cover import load_image
 from tonspur.core.errors import CancelledError, ConversionError, TonspurError
 from tonspur.core.ffmpeg import Progress
 from tonspur.core.formats import FORMATS, INPUT_EXTENSIONS, AudioFormat
+from tonspur.core.i18n import _, ngettext
 from tonspur.core.metadata import Tags, check_tags
 from tonspur.core.probe import ProbeResult, probe
 
@@ -161,16 +162,20 @@ class QueueStatus:
         """Text for the status pill (docs/design.md, "Statuspille der Warteschlange")."""
         match self.phase:
             case QueuePhase.READY:
-                return "BEREIT"
+                return _("BEREIT")
             case QueuePhase.ANALYZING:
-                return "ANALYSIERE…"
+                return _("ANALYSIERE…")
             case QueuePhase.CONVERTING:
                 current = min(self.finished + 1, self.total)
-                return f"KONVERTIERE {current} VON {self.total}"
+                return _("KONVERTIERE {current} VON {total}").format(
+                    current=current, total=self.total
+                )
             case QueuePhase.DONE:
-                return "FERTIG"
+                return _("FERTIG")
             case QueuePhase.ERROR:
-                return f"{self.failed} FEHLER"
+                return ngettext("{count} FEHLER", "{count} FEHLER", self.failed).format(
+                    count=self.failed
+                )
 
 
 JobCallback = Callable[[JobSnapshot], None]
@@ -451,12 +456,12 @@ class JobQueue:
         try:
             info = probe(source)
             if info.audio is None:
-                raise ConversionError(f"{source.name} enthält keine Tonspur.")
+                raise ConversionError(_("{name} enthält keine Tonspur.").format(name=source.name))
         except TonspurError as exc:
             error = str(exc)
         except Exception as exc:
             logger.exception("Analysis of %s failed", source)
-            error = f"Unerwarteter Fehler bei {source.name}: {exc}"
+            error = _("Unerwarteter Fehler bei {name}: {error}").format(name=source.name, error=exc)
 
         with self._lock:
             job = self._jobs.get(job_id)
@@ -518,7 +523,7 @@ class JobQueue:
             error = str(exc)
         except Exception as exc:
             logger.exception("Conversion of %s failed", source)
-            error = f"Unerwarteter Fehler bei {source.name}: {exc}"
+            error = _("Unerwarteter Fehler bei {name}: {error}").format(name=source.name, error=exc)
 
         with self._lock:
             finished = self._jobs.get(job_id)

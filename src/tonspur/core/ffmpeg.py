@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from tonspur.core.errors import CancelledError, FfmpegError, FfmpegNotFoundError
+from tonspur.core.i18n import _
 
 logger = logging.getLogger(__name__)
 
@@ -179,7 +180,7 @@ class FfmpegResult:
 
 def _error_message(tool: str, returncode: int | None, stderr_lines: Sequence[str]) -> str:
     tail = [line.strip() for line in stderr_lines if line.strip()][-_ERROR_TAIL_LINES:]
-    message = f"{tool} ist fehlgeschlagen (Code {returncode})."
+    message = _("{tool} ist fehlgeschlagen (Code {code}).").format(tool=tool, code=returncode)
     if tail:
         message += " " + " ".join(tail)
     return message
@@ -199,7 +200,7 @@ def _stop_process(proc: subprocess.Popen[str]) -> None:
     try:
         proc.wait(timeout=GRACEFUL_STOP_TIMEOUT)
     except subprocess.TimeoutExpired:
-        logger.warning("ffmpeg reagiert nicht auf q, Prozess wird beendet")
+        logger.warning("ffmpeg does not react to q, the process is killed")
         proc.kill()
         proc.wait()
 
@@ -260,7 +261,9 @@ def run_ffmpeg(
             creationflags=CREATIONFLAGS,
         )
     except OSError as exc:
-        raise FfmpegError(f"ffmpeg konnte nicht gestartet werden: {exc}") from exc
+        raise FfmpegError(
+            _("{tool} konnte nicht gestartet werden: {error}").format(tool="ffmpeg", error=exc)
+        ) from exc
 
     stderr_lines: list[str] = []
     stopped_by_cancel = threading.Event()
@@ -361,7 +364,9 @@ def pipe_ffmpeg(
             creationflags=CREATIONFLAGS,
         )
     except OSError as exc:
-        raise FfmpegError(f"ffmpeg konnte nicht gestartet werden: {exc}") from exc
+        raise FfmpegError(
+            _("{tool} konnte nicht gestartet werden: {error}").format(tool="ffmpeg", error=exc)
+        ) from exc
 
     stderr_lines: list[str] = []
     stopped_by_cancel = threading.Event()
@@ -436,9 +441,13 @@ def run_ffprobe(args: Sequence[str | Path], *, timeout: float = 60.0) -> str:
             creationflags=CREATIONFLAGS,
         )
     except subprocess.TimeoutExpired as exc:
-        raise FfmpegError(f"ffprobe hat nach {timeout:.0f} s nicht geantwortet.") from exc
+        raise FfmpegError(
+            _("ffprobe hat nach {seconds} s nicht geantwortet.").format(seconds=f"{timeout:.0f}")
+        ) from exc
     except OSError as exc:
-        raise FfmpegError(f"ffprobe konnte nicht gestartet werden: {exc}") from exc
+        raise FfmpegError(
+            _("{tool} konnte nicht gestartet werden: {error}").format(tool="ffprobe", error=exc)
+        ) from exc
 
     if result.returncode != 0:
         raise FfmpegError(

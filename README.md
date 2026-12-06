@@ -5,7 +5,7 @@
 Tonspur is a Windows 11 desktop app that converts audio files between MP3, M4A, OGG, WAV
 and FLAC and extracts the audio from videos, entirely on your own computer.
 
-![Tonspur with three files in the queue and the export settings of the selected one](docs/screenshots/export@1.5x.png)
+![Tonspur with three files in the queue and the export settings of the selected one](docs/screenshots/en/export@1.5x.png)
 
 ## Features
 

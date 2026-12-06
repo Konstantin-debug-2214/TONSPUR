@@ -18,6 +18,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QWidget
 from support import FakeLookup, drag, layout_problems, wait_until
 
+from tonspur.core import i18n
 from tonspur.core.formats import AudioFormat
 from tonspur.core.jobs import ExportSettings, JobSnapshot, JobState, QueuePhase, QueueStatus
 from tonspur.core.lookup import UNAVAILABLE_NOTICE
@@ -835,14 +836,21 @@ def test_main_button_cancels_a_running_conversion(
         assert list(source.parent.iterdir()) == [source], "the unfinished file is gone"
 
 
-# --- Screenshots at both scales ----------------------------------------------
+# --- Screenshots at both scales, in both languages ---------------------------
 
 
 @pytest.mark.ffmpeg
 @pytest.mark.parametrize("scale", ["1", "1.5"])
-def test_screenshots_show_nothing_cut_off(tmp_path: Path, scale: str) -> None:
+@pytest.mark.parametrize("language", ["de", "en"])
+def test_screenshots_show_nothing_cut_off(tmp_path: Path, scale: str, language: str) -> None:
+    """Nothing is cut off, squeezed or overlapping, and in English nothing is German."""
     script = Path(__file__).with_name("screenshots.py")
-    env = {**os.environ, "QT_SCALE_FACTOR": scale, "QT_QPA_PLATFORM": "offscreen"}
+    env = {
+        **os.environ,
+        "QT_SCALE_FACTOR": scale,
+        "QT_QPA_PLATFORM": "offscreen",
+        i18n.LANG_ENV: language,
+    }
 
     result = subprocess.run(
         [sys.executable, str(script), str(tmp_path)],
@@ -867,6 +875,7 @@ def test_screenshots_show_nothing_cut_off(tmp_path: Path, scale: str) -> None:
         "wiedergabe",
     }
     for name, shot in report.items():
+        assert shot["language"] == language, name
         assert shot["logical"] == [1200, CLIENT_HEIGHT], name
         assert shot["pixels"] == [round(1200 * factor), round(CLIENT_HEIGHT * factor)], name
         assert shot["problems"] == [], name

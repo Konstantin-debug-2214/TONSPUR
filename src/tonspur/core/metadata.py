@@ -28,6 +28,7 @@ from mutagen.ogg import OggFileType
 from mutagen.wave import WAVE
 
 from tonspur.core.errors import MetadataError, SettingsError
+from tonspur.core.i18n import _
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +72,9 @@ class Tags:
 def check_tags(tags: Tags) -> None:
     """Validate manually entered tags. Raises SettingsError."""
     if tags.year and not YEAR_PATTERN.fullmatch(tags.year.strip()):
-        raise SettingsError(f"Das Jahr muss vierstellig sein, z. B. 1987 (nicht „{tags.year}“).")
+        raise SettingsError(
+            _("Das Jahr muss vierstellig sein, z. B. 1987 (nicht „{year}“).").format(year=tags.year)
+        )
 
 
 # --- mutagen files -----------------------------------------------------------
@@ -120,7 +123,9 @@ class TaggedFile:
                 self.file.save()
         except (mutagen.MutagenError, OSError) as exc:
             raise MetadataError(
-                f"Tags konnten nicht in {self.path.name} geschrieben werden: {exc}"
+                _("Tags konnten nicht in {name} geschrieben werden: {error}").format(
+                    name=self.path.name, error=exc
+                )
             ) from exc
 
 
@@ -132,7 +137,9 @@ def open_tagged(path: Path) -> TaggedFile | None:
     try:
         file = mutagen.File(path)
     except (mutagen.MutagenError, OSError) as exc:
-        raise MetadataError(f"Tags von {path.name} sind nicht lesbar: {exc}") from exc
+        raise MetadataError(
+            _("Tags von {name} sind nicht lesbar: {error}").format(name=path.name, error=exc)
+        ) from exc
     if isinstance(file, ID3FileType | WAVE | AIFF):
         kind = TagKind.ID3
     elif isinstance(file, FLAC | OggFileType):
@@ -269,7 +276,9 @@ def write_tags(path: Path, tags: Tags, *, lyrics: str | None = None) -> None:
     unsynchronised lyrics ("" removes them). Raises MetadataError."""
     tagged = open_tagged(path)
     if tagged is None:
-        raise MetadataError(f"{path.name}: Tags werden in diesem Format nicht unterstützt.")
+        raise MetadataError(
+            _("{name}: Tags werden in diesem Format nicht unterstützt.").format(name=path.name)
+        )
     target = tagged.tags()
     if lyrics is not None:
         _set_lyrics(tagged.kind, target, lyrics)

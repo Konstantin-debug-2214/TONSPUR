@@ -15,6 +15,7 @@ from pathlib import Path
 
 from tonspur.core.errors import ConversionError
 from tonspur.core.ffmpeg import pipe_ffmpeg
+from tonspur.core.i18n import _
 from tonspur.core.probe import ProbeResult, probe
 
 logger = logging.getLogger(__name__)
@@ -115,7 +116,7 @@ def compute_waveform(
         info = probe(source)
     stream = info.audio
     if stream is None:
-        raise ConversionError(f"{source.name} enthält keine Tonspur.")
+        raise ConversionError(_("{name} enthält keine Tonspur.").format(name=source.name))
     size = samples_per_peak(info.duration)
     builder = PeakBuilder(size)
     args: list[str | Path] = ["-i", source, "-map", f"0:{stream.index}"]

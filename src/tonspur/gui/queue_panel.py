@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from tonspur.core.formats import FORMATS, AudioFormat
+from tonspur.core.i18n import N_, _
 from tonspur.core.jobs import JobSnapshot, JobState, QueuePhase, QueueStatus
 from tonspur.core.timecode import format_time
 from tonspur.gui import theme
@@ -56,26 +57,35 @@ _STATUS_COLORS = {
 }
 _PULSING = (QueuePhase.ANALYZING, QueuePhase.CONVERTING)
 
-REVEAL_ACTION = "Im Ordner zeigen"
-DELETE_FILE_ACTION = "Datei löschen"
-REMOVE_ACTION = "Aus Warteschlange entfernen"
-REMOVE_DONE_ACTION = "Fertige entfernen"
-CLIP_BUTTON = "Ausschnitt"
-CLIP_TOOLTIP = "Legt aus den Schnittmarken einen Ausschnitt als eigene Zeile an"
-
-CLIP_PREFIX = "Ausschnitt "
+# Only marked; translated where they are shown (tonspur.core.i18n).
+REVEAL_ACTION = N_("Im Ordner zeigen")
+DELETE_FILE_ACTION = N_("Datei löschen")
+REMOVE_ACTION = N_("Aus Warteschlange entfernen")
+REMOVE_DONE_ACTION = N_("Fertige entfernen")
+CLIP_BUTTON = N_("Ausschnitt")
+CLIP_TOOLTIP = N_("Legt aus den Schnittmarken einen Ausschnitt als eigene Zeile an")
 
 Trim = tuple[float | None, float | None]
 
 
+def percent(fraction: float) -> str:
+    """Progress as shown in a row: "42 %" (in English "42%")."""
+    return _("{percent} %").format(percent=f"{fraction * 100:.0f}")
+
+
 def clip_label(trim: Trim, duration: float | None) -> str:
     """Name of a clip: "Ausschnitt 00:10–00:31". Its row shows scissors and the times."""
+    return _("Ausschnitt {times}").format(times=clip_times(trim, duration))
+
+
+def clip_times(trim: Trim, duration: float | None) -> str:
+    """The times of a clip: "00:10–00:31", or only the start if its end is unknown."""
     start, end = trim
     end = end if end is not None else duration
     times = format_time(start or 0.0)
     if end is not None:
         times += "–" + format_time(end)
-    return f"{CLIP_PREFIX}{times}"
+    return times
 
 
 class QueueHeading(QWidget):
@@ -89,7 +99,7 @@ class QueueHeading(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        self.title = Label("WARTESCHLANGE", Text.HEADING, "muted")
+        self.title = Label(_("WARTESCHLANGE"), Text.HEADING, "muted")
         self.count = Badge("0", Badge.Kind.COUNT)
         self.status = StatusPill()
         layout = QHBoxLayout(self)
@@ -134,6 +144,8 @@ class _Row:
     """Running number of an original; a clip has none."""
     source: str | None = None
     """For a clip: the name of the file it is cut from."""
+    times: str = ""
+    """For a clip: its times, shown behind the scissors instead of its name."""
     format: str = ""
     """Target format as shown small in the row, e.g. "MP3"."""
 
@@ -218,18 +230,18 @@ class _QueueRows(QWidget):
         """What the row shows on the right, as a word (for tests and tooltips)."""
         row = self._rows[index]
         if row.state is JobState.FAILED:
-            return "Fehler"
+            return _("Fehler")
         if row.state is JobState.RUNNING:
-            return f"{row.progress * 100:.0f} %"
+            return percent(row.progress)
         if row.state is JobState.ANALYZING:
-            return "Analyse"
+            return _("Analyse")
         if row.hint:
-            return "Hinweis"
+            return _("Hinweis")
         if row.job_id == self._selected:
-            return "gewählt"
+            return _("gewählt")
         if row.state is JobState.DONE:
-            return "fertig"
-        return "wartet"
+            return _("fertig")
+        return _("wartet")
 
     def tooltip_text(self, index: int) -> str:
         """The full name of the row, also when it is shortened, and below it what
@@ -269,7 +281,7 @@ class _QueueRows(QWidget):
         if not self._rows:
             painter.setFont(theme.font(Text.ROW))
             painter.setPen(QColor(theme.MUTED))
-            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Noch keine Dateien")
+            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, _("Noch keine Dateien"))
             return
         for index, row in enumerate(self._rows):
             rect = self.row_rect(index)
@@ -310,7 +322,7 @@ class _QueueRows(QWidget):
             painter.setFont(name_font)
             painter.setPen(QColor(theme.ERROR if failed else theme.INK))
             name_rect.setLeft(name_rect.left() + self._CLIP_ICON)
-            shown = row.name.removeprefix(CLIP_PREFIX)
+            shown = row.times
         name = painter.fontMetrics().elidedText(
             shown, Qt.TextElideMode.ElideMiddle, name_rect.width()
         )
@@ -326,7 +338,7 @@ class _QueueRows(QWidget):
             painter.drawText(
                 status_rect.adjusted(0, 0, -10, 0),
                 Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight,
-                f"{row.progress * 100:.0f} %",
+                percent(row.progress),
             )
         elif row.state is JobState.ANALYZING:
             draw_dots(painter, center, theme.MUTED, 14, self._phase)
@@ -400,8 +412,17 @@ class QueueList(QWidget):
                 rows.append(_Row(job.id, job.source.name, *common, number=number, format=target))
             else:
                 trim = (trims or {}).get(job.id, (job.settings.start, job.settings.end))
-                label = clip_label(trim, job.info.duration if job.info is not None else None)
-                rows.append(_Row(job.id, label, *common, source=job.source.name, format=target))
+                duration = job.info.duration if job.info is not None else None
+                rows.append(
+                    _Row(
+                        job.id,
+                        clip_label(trim, duration),
+                        *common,
+                        source=job.source.name,
+                        format=target,
+                        times=clip_times(trim, duration),
+                    )
+                )
         changed = len(rows) != self.rows.row_count()
         self.rows.set_rows(rows, selected)
         if changed:
@@ -439,11 +460,11 @@ class QueuePanel(QWidget):
         self.list = QueueList()
         self.list.selected.connect(self.selected)
         self.list.contextRequested.connect(self.show_context_menu)
-        self.add_button = DashedButton("+ Dateien hinzufügen")
+        self.add_button = DashedButton(_("+ Dateien hinzufügen"))
         self.add_button.clicked.connect(self.addRequested)
         # Cuts the part between the markers of the selected file into a row of its own.
-        self.clip_button = DashedButton(CLIP_BUTTON, Icon.SCISSORS)
-        self.clip_button.setToolTip(CLIP_TOOLTIP)
+        self.clip_button = DashedButton(_(CLIP_BUTTON), Icon.SCISSORS)
+        self.clip_button.setToolTip(_(CLIP_TOOLTIP))
         self.clip_button.setEnabled(False)
         self.clip_button.clicked.connect(self.clipRequested)
         layout = QVBoxLayout(self)
@@ -518,12 +539,12 @@ class QueuePanel(QWidget):
             menu.addSeparator()
         output = self.last_output(job_id)
         if output is not None:
-            add(REVEAL_ACTION, lambda: self.revealRequested.emit(output))
-            add(DELETE_FILE_ACTION, lambda: self.deleteFileRequested.emit(job_id))
+            add(_(REVEAL_ACTION), lambda: self.revealRequested.emit(output))
+            add(_(DELETE_FILE_ACTION), lambda: self.deleteFileRequested.emit(job_id))
             menu.addSeparator()
-        add(REMOVE_ACTION, lambda: self.removeRequested.emit(job_id))
+        add(_(REMOVE_ACTION), lambda: self.removeRequested.emit(job_id))
         done = any(other.state is JobState.DONE for other in self._jobs.values())
-        add(REMOVE_DONE_ACTION, self.removeDoneRequested.emit, enabled=done)
+        add(_(REMOVE_DONE_ACTION), self.removeDoneRequested.emit, enabled=done)
         return menu
 
     def show_context_menu(self, job_id: int, position: QPoint) -> None:

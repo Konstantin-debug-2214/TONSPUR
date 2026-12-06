@@ -5,17 +5,19 @@ from PySide6.QtCore import QRect, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPaintEvent, QPen
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QWidget
 
+from tonspur.core.i18n import N_, _
 from tonspur.core.timecode import format_time
 from tonspur.gui import theme
 from tonspur.gui.theme import Text
 from tonspur.gui.waveform_view import UNKNOWN_DURATION
 from tonspur.gui.widgets import ElidedLabel, Icon, Label, RoundButton, text_width
 
-NO_FILE = "Keine Datei gewählt"
-PLAY_TIP = "Vorschau abspielen (Leertaste)"
-RESTART_TIP = "Zum Anfang springen und abspielen (Pos1)"
-STOP_TIP = "Vorschau anhalten (Leertaste)"
-RENDERING_TIP = "Vorschau wird berechnet … (Klick bricht ab)"
+# Only marked; translated where they are shown (tonspur.core.i18n).
+NO_FILE = N_("Keine Datei gewählt")
+PLAY_TIP = N_("Vorschau abspielen (Leertaste)")
+RESTART_TIP = N_("Zum Anfang springen und abspielen (Pos1)")
+STOP_TIP = N_("Vorschau anhalten (Leertaste)")
+RENDERING_TIP = N_("Vorschau wird berechnet … (Klick bricht ab)")
 
 
 def _duration_text(duration: float | None) -> str:
@@ -28,14 +30,14 @@ class FileHeader(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.restart_button = RoundButton(size=theme.PLAY_BUTTON, icon=Icon.RESTART)
-        self.restart_button.setToolTip(RESTART_TIP)
+        self.restart_button.setToolTip(_(RESTART_TIP))
         self.play_button = RoundButton(size=theme.PLAY_BUTTON, icon=Icon.PLAY)
-        self.play_button.setToolTip(PLAY_TIP)
+        self.play_button.setToolTip(_(PLAY_TIP))
         buttons = QHBoxLayout()
         buttons.setSpacing(8)
         buttons.addWidget(self.restart_button)
         buttons.addWidget(self.play_button)
-        self.name = ElidedLabel(NO_FILE, Text.FILE_NAME)
+        self.name = ElidedLabel(_(NO_FILE), Text.FILE_NAME)
         self.duration = Label(UNKNOWN_DURATION, Text.TIME, "muted")
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -47,7 +49,7 @@ class FileHeader(QWidget):
         self.set_file(None, None)
 
     def set_file(self, name: str | None, duration: float | None) -> None:
-        self.name.setFullText(name if name is not None else NO_FILE)
+        self.name.setFullText(name if name is not None else _(NO_FILE))
         self.duration.setText(_duration_text(duration) if name is not None else UNKNOWN_DURATION)
         playable = name is not None and duration is not None
         self.play_button.setEnabled(playable)
@@ -58,13 +60,13 @@ class FileHeader(QWidget):
         preview is still being rendered."""
         if rendering:
             self.play_button.set_icon(Icon.DOTS, animated=True)
-            self.play_button.setToolTip(RENDERING_TIP)
+            self.play_button.setToolTip(_(RENDERING_TIP))
         elif playing:
             self.play_button.set_icon(Icon.STOP)
-            self.play_button.setToolTip(STOP_TIP)
+            self.play_button.setToolTip(_(STOP_TIP))
         else:
             self.play_button.set_icon(Icon.PLAY)
-            self.play_button.setToolTip(PLAY_TIP)
+            self.play_button.setToolTip(_(PLAY_TIP))
 
 
 class TabBar(QWidget):

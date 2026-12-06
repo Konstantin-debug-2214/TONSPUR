@@ -25,6 +25,7 @@ from tonspur.core.errors import (
 )
 from tonspur.core.ffmpeg import Progress, ProgressCallback, run_ffmpeg
 from tonspur.core.formats import FORMATS, AudioFormat
+from tonspur.core.i18n import _, decimal
 from tonspur.core.metadata import Tags
 from tonspur.core.probe import ProbeResult, probe
 from tonspur.core.timecode import format_time
@@ -64,7 +65,8 @@ def target_path(
 
 
 def clip_stem(stem: str, start: float | None, end: float | None) -> str:
-    """File name (without extension) of a clip: "Lied – Ausschnitt 00.10–00.31".
+    """File name (without extension) of a clip: "Lied – Ausschnitt 00.10–00.31", in
+    English "Lied – Clip 00.10–00.31".
 
     The times are those of the source, written with dots because a file name on
     Windows holds no colon. Without ``end`` (unknown length) only the start is named.
@@ -72,7 +74,7 @@ def clip_stem(stem: str, start: float | None, end: float | None) -> str:
     times = format_time(start or 0.0).replace(":", ".")
     if end is not None:
         times += "–" + format_time(end).replace(":", ".")
-    return f"{stem} – Ausschnitt {times}"
+    return _("{stem} – Ausschnitt {times}").format(stem=stem, times=times)
 
 
 def reserve_unique_path(path: Path) -> Path:
@@ -104,11 +106,15 @@ def semitones(tempo: float) -> float:
 def check_edit(start: float | None, end: float | None, tempo: float) -> None:
     """Validate trim times and tempo without knowing the file. Raises SettingsError."""
     if not math.isfinite(tempo) or not TEMPO_MIN <= tempo <= TEMPO_MAX:
-        raise SettingsError("Das Tempo muss zwischen 0,50× und 2,00× liegen.")
+        raise SettingsError(
+            _("Das Tempo muss zwischen {low}× und {high}× liegen.").format(
+                low=decimal(TEMPO_MIN, 2), high=decimal(TEMPO_MAX, 2)
+            )
+        )
     if start is not None and (not math.isfinite(start) or start < 0):
-        raise SettingsError("Die Startzeit darf nicht negativ sein.")
+        raise SettingsError(_("Die Startzeit darf nicht negativ sein."))
     if end is not None and (not math.isfinite(end) or end <= (start or 0.0)):
-        raise SettingsError("Die Endzeit muss nach der Startzeit liegen.")
+        raise SettingsError(_("Die Endzeit muss nach der Startzeit liegen."))
 
 
 def resolve_trim(
@@ -123,8 +129,9 @@ def resolve_trim(
     if duration is not None:
         if start is not None and start >= duration:
             raise SettingsError(
-                f"Die Startzeit {format_time(start)} liegt hinter dem Ende von {name} "
-                f"({format_time(duration)})."
+                _("Die Startzeit {start} liegt hinter dem Ende von {name} ({duration}).").format(
+                    start=format_time(start), name=name, duration=format_time(duration)
+                )
             )
         if end is not None and end >= duration:
             end = None
@@ -171,12 +178,14 @@ def build_filters(
 def vocal_removal_notice(name: str, channels: int | None) -> str:
     """Hint for a source that is not stereo: it is converted without vocal removal."""
     if channels == 1:
-        what = "Mono"
+        what = _("Mono")
     elif channels:
-        what = f"{channels} Kanäle"
+        what = _("{channels} Kanäle").format(channels=channels)
     else:
-        what = "Kein Stereo"
-    return f"{what}: Gesang entfernen nicht möglich, {name} ohne Effekt konvertiert."
+        what = _("Kein Stereo")
+    return _("{what}: Gesang entfernen nicht möglich, {name} ohne Effekt konvertiert.").format(
+        what=what, name=name
+    )
 
 
 def _scaled(
@@ -254,7 +263,7 @@ def _online_metadata(
         matches = service.search(source, source_tags, cancel=cancel)
     except LookupUnavailableError as exc:
         logger.warning("Online lookup for %s failed: %s", source, exc)
-        return _OnlineMetadata(notices=(online.UNAVAILABLE_NOTICE,))
+        return _OnlineMetadata(notices=(_(online.UNAVAILABLE_NOTICE),))
     if not matches or matches[0].score < online.AUTO_APPLY_SCORE:
         return _OnlineMetadata(notices=(online.unmatched_notice(source.name),))
 
@@ -267,7 +276,7 @@ def _online_metadata(
             cover = service.fetch_cover(best, cancel=cancel)
         except LookupUnavailableError as exc:
             logger.warning("Online cover for %s failed: %s", source, exc)
-            notices = (online.COVER_UNAVAILABLE_NOTICE,)
+            notices = (_(online.COVER_UNAVAILABLE_NOTICE),)
     return _OnlineMetadata(tags=best.tags, cover=cover, notices=notices)
 
 
@@ -335,7 +344,7 @@ def convert(
         info = probe(source)
     stream = info.audio
     if stream is None:
-        raise ConversionError(f"{source.name} enthält keine Tonspur.")
+        raise ConversionError(_("{name} enthält keine Tonspur.").format(name=source.name))
     notices: list[str] = []
     if remove_vocals and stream.channels != 2:
         # Centre cancellation needs two channels; the file is converted without it.
@@ -388,7 +397,11 @@ def convert(
         directory.mkdir(parents=True, exist_ok=True)
         target = reserve_unique_path(target_path(source, fmt, out_dir, stem=stem))
     except OSError as exc:
-        raise ConversionError(f"Zielordner {directory} ist nicht beschreibbar: {exc}") from exc
+        raise ConversionError(
+            _("Zielordner {folder} ist nicht beschreibbar: {error}").format(
+                folder=directory, error=exc
+            )
+        ) from exc
 
     args: list[str | Path] = ["-i", source, "-map", f"0:{stream.index}"]
     if filters:

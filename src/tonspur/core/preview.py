@@ -26,6 +26,7 @@ from tonspur.core.convert import (
 )
 from tonspur.core.errors import ConversionError
 from tonspur.core.ffmpeg import ProgressCallback, run_ffmpeg
+from tonspur.core.i18n import _
 from tonspur.core.probe import ProbeResult, probe
 
 logger = logging.getLogger(__name__)
@@ -104,7 +105,7 @@ def render_preview(
         info = probe(source)
     stream = info.audio
     if stream is None:
-        raise ConversionError(f"{source.name} enthält keine Tonspur.")
+        raise ConversionError(_("{name} enthält keine Tonspur.").format(name=source.name))
     notices: list[str] = []
     if remove_vocals and stream.channels != 2:
         # As in the export: without the effect, and a notice says so.

@@ -21,6 +21,7 @@ from pathlib import Path
 
 from tonspur.core.errors import FfmpegError
 from tonspur.core.ffmpeg import ProgressCallback, run_ffmpeg
+from tonspur.core.i18n import _, decimal
 
 logger = logging.getLogger(__name__)
 
@@ -78,7 +79,7 @@ def parse_measurement(stderr: str) -> LoudnessMeasurement:
     """Read loudnorm's JSON block from ffmpeg's stderr."""
     blocks = re.findall(r"\{[^{}]*\"input_i\"[^{}]*\}", stderr)
     if not blocks:
-        raise FfmpegError("Lautheitsmessung lieferte kein Ergebnis.", stderr=stderr)
+        raise FfmpegError(_("Lautheitsmessung lieferte kein Ergebnis."), stderr=stderr)
     try:
         values = json.loads(blocks[-1])
         return LoudnessMeasurement(
@@ -89,7 +90,7 @@ def parse_measurement(stderr: str) -> LoudnessMeasurement:
             offset=float(values["target_offset"]),
         )
     except (KeyError, ValueError, TypeError) as exc:
-        raise FfmpegError("Lautheitsmessung ist unlesbar.", stderr=stderr) from exc
+        raise FfmpegError(_("Lautheitsmessung ist unlesbar."), stderr=stderr) from exc
 
 
 def plan_gain(measurement: LoudnessMeasurement) -> GainPlan:
@@ -109,25 +110,31 @@ def plan_gain(measurement: LoudnessMeasurement) -> GainPlan:
     )
 
 
-def _german_number(value: float) -> str:
-    return f"{value:.1f}".replace(".", ",").replace("-", "−")
-
-
 def silence_notice(name: str) -> str:
     """Hint for a signal that is too quiet to be normalised."""
-    return (
-        f"{name} ist nach der Bearbeitung zu leise zum Normalisieren, "
+    return _(
+        "{name} ist nach der Bearbeitung zu leise zum Normalisieren, "
         "die Lautstärke bleibt unverändert."
-    )
+    ).format(name=name)
 
 
 def limit_notice(name: str, plan: GainPlan) -> str:
     """Hint for a peak-limited gain."""
-    verb = "angehoben" if plan.gain_db > 0 else "eingestellt"
-    return (
-        f"{name} wurde nur auf {_german_number(plan.resulting_lufs)} LUFS {verb} statt "
-        f"{_german_number(TARGET_LUFS)} LUFS, sonst würde es übersteuern "
-        f"(Spitzen über {_german_number(TARGET_TRUE_PEAK)} dBTP)."
+    if plan.gain_db > 0:
+        text = _(
+            "{name} wurde nur auf {lufs} LUFS angehoben statt {target} LUFS, sonst würde es "
+            "übersteuern (Spitzen über {peak} dBTP)."
+        )
+    else:
+        text = _(
+            "{name} wurde nur auf {lufs} LUFS eingestellt statt {target} LUFS, sonst würde es "
+            "übersteuern (Spitzen über {peak} dBTP)."
+        )
+    return text.format(
+        name=name,
+        lufs=decimal(plan.resulting_lufs, 1),
+        target=decimal(TARGET_LUFS, 1),
+        peak=decimal(TARGET_TRUE_PEAK, 1),
     )
 
 

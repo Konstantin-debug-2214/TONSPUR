@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 from PySide6.QtCore import QEvent, QIODevice, QObject, QPoint, QPointF, QRect, Qt, Signal
-from PySide6.QtGui import QMouseEvent
+from PySide6.QtGui import QAction, QMouseEvent
 from PySide6.QtMultimedia import QAudio, QAudioFormat
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
@@ -219,3 +219,24 @@ def footer_problems(window: Any) -> list[str]:
         if text is not None and widget.fontMetrics().horizontalAdvance(text) > widget.width():
             problems.append(f"footer: {name} is cut off")
     return problems
+
+
+def visible_texts(window: Any) -> list[str]:
+    """Every text the MainWindow ``window`` shows, offers as a tooltip or in a menu, also
+    the texts of the widgets that draw them themselves. What was typed into a field is
+    left out; file names are in, they come from the files."""
+    texts: list[str] = []
+    for widget in [window, *window.findChildren(QWidget)]:
+        if isinstance(widget, QLineEdit):
+            texts.append(widget.placeholderText())
+        elif callable(text := getattr(widget, "text", None)):
+            texts.append(text())
+        texts.append(widget.toolTip())
+    texts += [action.text() for action in window.findChildren(QAction)]
+    texts += window.tab_bar._titles
+    rows = window.queue_panel.list.rows
+    for index in range(rows.row_count()):
+        texts += [rows.status_text(index), rows.tooltip_text(index)]
+    texts.append(window.waveform.message())
+    texts += [part.text for part in window.timeline.texts().values()]
+    return [text for text in texts if text]

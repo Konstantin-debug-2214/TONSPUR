@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 from collections.abc import Callable
@@ -6,7 +7,9 @@ from pathlib import Path
 
 import pytest
 
+from i18n_catalog import untranslated
 from tonspur import cli
+from tonspur.core import i18n
 from tonspur.core.jobs import JobQueue
 from tonspur.core.probe import probe
 
@@ -251,3 +254,108 @@ def test_invalid_edit_options(
 
     assert exc_info.value.code == 2
     assert message in capsys.readouterr().err
+
+
+# --- Languages ---------------------------------------------------------------
+
+
+@pytest.fixture
+def english(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The command line in English, as on a Windows that is not German."""
+    monkeypatch.setenv(i18n.LANG_ENV, "en")
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [
+        ("de", ["Audio aus Videos extrahieren", "BEFEHL", "Datei konvertieren"]),
+        ("en", ["Extract audio from videos", "COMMAND", "convert files or extract"]),
+    ],
+)
+def test_help_follows_the_language(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    language: str,
+    expected: list[str],
+) -> None:
+    monkeypatch.setenv(i18n.LANG_ENV, language)
+
+    assert cli.main([]) == 0
+
+    out = capsys.readouterr().out
+    assert all(text in out for text in expected), out
+    if language == "en":
+        assert untranslated(out.splitlines()) == []
+
+
+@pytest.mark.usefixtures("english")
+def test_help_of_both_commands_in_english(capsys: pytest.CaptureFixture[str]) -> None:
+    for command in ("convert", "lookup"):
+        with pytest.raises(SystemExit) as exc_info:
+            cli.main([command, "--help"])
+        assert exc_info.value.code == 0
+
+    out = capsys.readouterr().out
+    assert "target format" in out
+    assert "editing:" in out
+    assert '"Song – Clip 00.10–00.31.mp3"' in out
+    assert "Searches MusicBrainz for the artist and title of the file" in out
+    assert untranslated(out.splitlines()) == []
+
+
+@pytest.mark.usefixtures("english")
+def test_errors_in_english(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    missing = tmp_path / "missing.wav"
+
+    assert cli.main(["convert", str(missing), "--format", "mp3"]) == cli.EXIT_ERROR
+    err = capsys.readouterr().err
+    assert "Done: 0 of 1 file converted, 1 error." in err
+    assert f"Error: missing.wav – File not found: {missing}" in err
+
+    with pytest.raises(SystemExit):
+        cli.main(["convert", str(missing), "-f", "flac", "-q", "320"])
+    assert "--quality does not apply to FLAC, the format is lossless." in capsys.readouterr().err
+
+    with pytest.raises(SystemExit):
+        cli.main(["convert", str(missing), "-f", "mp3", "--tempo", "3"])
+    assert "must be between 0.50 and 2.00" in capsys.readouterr().err
+
+
+@pytest.mark.ffmpeg
+@pytest.mark.parametrize(
+    ("language", "name", "summary"),
+    [
+        ("de", "Track – Ausschnitt 00.00–00.01.mp3", "Fertig: 2 Dateien konvertiert."),
+        ("en", "Track – Clip 00.00–00.01.mp3", "Done: 2 files converted."),
+    ],
+)
+def test_clip_names_and_summary_follow_the_language(
+    make_audio: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    language: str,
+    name: str,
+    summary: str,
+) -> None:
+    monkeypatch.setenv(i18n.LANG_ENV, language)
+    first, second = make_audio("Track.wav", channels=1), make_audio("Second.wav")
+
+    args = ["convert", str(first), str(second), "-f", "mp3", "--end", "1.5", "--clip"]
+    assert cli.main([*args, "--remove-vocals"]) == 0
+
+    captured = capsys.readouterr()
+    assert Path(captured.out.splitlines()[0]).name == name
+    assert summary in captured.err
+    if language == "en":
+        assert "Note: Mono: vocals cannot be removed, Track.wav converted" in captured.err
+        assert untranslated(captured.err.splitlines()) == []
+
+
+def test_language_of_a_real_process_comes_from_the_environment() -> None:
+    env = {**os.environ, i18n.LANG_ENV: "en"}
+    command = [sys.executable, "-m", "tonspur.cli", "convert", "--help"]
+
+    result = subprocess.run(command, capture_output=True, env=env, check=False)
+
+    assert result.returncode == 0
+    assert "target format" in result.stdout.decode("utf-8")

@@ -1,0 +1,810 @@
+# Tonspur: translation into the language 'en'.
+# Source language: German (the texts in the code). Kept in step with the code by
+# tests/i18n_catalog.py; fill in every empty msgstr.
+msgid ""
+msgstr ""
+"Project-Id-Version: Tonspur\n"
+"Language: en\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: src/tonspur/cli.py
+msgid "Audio aus Videos extrahieren und zwischen Audioformaten konvertieren."
+msgstr "Extract audio from videos and convert between audio formats."
+
+#: src/tonspur/cli.py
+msgid "Versionsnummer anzeigen und beenden"
+msgstr "show the version number and exit"
+
+#: src/tonspur/cli.py
+msgid "BEFEHL"
+msgstr "COMMAND"
+
+#: src/tonspur/cli.py
+msgid "Datei konvertieren oder Audio aus einem Video extrahieren"
+msgstr "convert files or extract the audio from videos"
+
+#: src/tonspur/cli.py
+msgid "Konvertiert Audio- und Videodateien in ein Audioformat, mehrere gleichzeitig. Existiert eine Zieldatei schon, wird \" (1)\", \" (2)\" usw. angehängt. Die Pfade der neuen Dateien stehen auf stdout, eine pro Zeile."
+msgstr "Converts audio and video files into an audio format, several at a time. If a target file already exists, \" (1)\", \" (2)\" and so on are appended. The paths of the new files are written to stdout, one per line."
+
+#: src/tonspur/cli.py
+msgid "PFAD"
+msgstr "PATH"
+
+#: src/tonspur/cli.py
+msgid "Dateien oder Ordner (bei Ordnern nur die Mediendateien direkt darin, ohne Unterordner)"
+msgstr "files or folders (for a folder, only the media files directly inside it, without subfolders)"
+
+#: src/tonspur/cli.py
+msgid "Zielformat"
+msgstr "target format"
+
+#: src/tonspur/cli.py
+msgid "Qualität in kbit/s für {formats} (Standard: {default})"
+msgstr "quality in kbit/s for {formats} (default: {default})"
+
+#: src/tonspur/cli.py
+msgid "ORDNER"
+msgstr "FOLDER"
+
+#: src/tonspur/cli.py
+msgid "Zielordner (Standard: Ordner der Quelldatei)"
+msgstr "target folder (default: the folder of the source file)"
+
+#: src/tonspur/cli.py
+msgid "Anzahl paralleler Konvertierungen (Standard: {default})"
+msgstr "number of conversions at the same time (default: {default})"
+
+#: src/tonspur/cli.py
+msgid "Bearbeitung"
+msgstr "editing"
+
+#: src/tonspur/cli.py
+msgid "Reihenfolge: Trimmen, Tempo, Gesangsentfernung, Normalisierung. Gilt für alle angegebenen Dateien."
+msgstr "Order: trimming, tempo, vocal removal, normalization. Applies to all given files."
+
+#: src/tonspur/cli.py
+msgid "ZEIT"
+msgstr "TIME"
+
+#: src/tonspur/cli.py
+msgid "Startzeit, z. B. 41, 0:41 oder 1:02:03,5"
+msgstr "start time, e.g. 41, 0:41 or 1:02:03.5"
+
+#: src/tonspur/cli.py
+msgid "Endzeit (Format wie --start)"
+msgstr "end time (same format as --start)"
+
+#: src/tonspur/cli.py
+msgid "als Ausschnitt benennen, mit den Schnittzeiten im Dateinamen: \"Lied – Ausschnitt 00.10–00.31.mp3\" (braucht --start oder --end)"
+msgstr "name the result as a clip, with the cut times in the file name: \"Song – Clip 00.10–00.31.mp3\" (needs --start or --end)"
+
+#: src/tonspur/cli.py
+msgid "FAKTOR"
+msgstr "FACTOR"
+
+#: src/tonspur/cli.py
+msgid "Tape-Effekt von {low} bis {high}: Tempo und Tonhöhe ändern sich gemeinsam (Standard: 1.00)"
+msgstr "tape effect from {low} to {high}: tempo and pitch change together (default: 1.00)"
+
+#: src/tonspur/cli.py
+msgid "Gesang entfernen (Mitte auslöschen, nur Stereo)"
+msgstr "remove vocals (cancel the center, stereo only)"
+
+#: src/tonspur/cli.py
+msgid "Lautstärke normalisieren auf {lufs} LUFS, True Peak {peak} dBTP (EBU R128, zwei Durchgänge)"
+msgstr "normalize loudness to {lufs} LUFS, true peak {peak} dBTP (EBU R128, two passes)"
+
+#: src/tonspur/cli.py
+msgid "Metadaten & Cover"
+msgstr "metadata & cover"
+
+#: src/tonspur/cli.py
+msgid "Tags und Cover der Quelle werden übernommen, auch aus Videos. Angegebene Werte ersetzen einzelne Felder, ein leerer Wert (\"\") löscht das Feld. Gilt für alle angegebenen Dateien."
+msgstr "Tags and cover of the source are carried over, also from videos. Given values replace single fields, an empty value (\"\") removes the field. Applies to all given files."
+
+#: src/tonspur/cli.py
+msgid "TEXT"
+msgstr "TEXT"
+
+#: src/tonspur/cli.py
+msgid "Interpret"
+msgstr "artist"
+
+#: src/tonspur/cli.py
+msgid "Titel"
+msgstr "title"
+
+#: src/tonspur/cli.py
+msgid "Album"
+msgstr "album"
+
+#: src/tonspur/cli.py src/tonspur/gui/metadata_tab.py
+msgid "JAHR"
+msgstr "YEAR"
+
+#: src/tonspur/cli.py
+msgid "Jahr, vierstellig"
+msgstr "year, four digits"
+
+#: src/tonspur/cli.py
+msgid "BILD"
+msgstr "IMAGE"
+
+#: src/tonspur/cli.py
+msgid "eigenes Cover (JPEG oder PNG) statt des Covers der Quelle; WAV speichert kein Cover"
+msgstr "own cover (JPEG or PNG) instead of the cover of the source; WAV stores no cover"
+
+#: src/tonspur/cli.py
+msgid "kein Cover übernehmen"
+msgstr "do not carry over a cover"
+
+#: src/tonspur/cli.py
+msgid "Metadaten und Cover online suchen (MusicBrainz) und den besten Treffer übernehmen, wenn sein Trefferwert mindestens {score} beträgt; --artist, --title, --album, --year und --cover haben Vorrang"
+msgstr "look up metadata and cover online (MusicBrainz) and apply the best match if its score is at least {score}; --artist, --title, --album, --year and --cover take precedence"
+
+#: src/tonspur/cli.py
+msgid "Metadaten zu einer Datei online suchen und die Treffer anzeigen"
+msgstr "look up the metadata of a file online and show the matches"
+
+#: src/tonspur/cli.py
+msgid "Sucht bei MusicBrainz nach Interpret und Titel der Datei, ohne Titel-Tag nach dem Dateinamen. Ist die Umgebungsvariable {variable} gesetzt, wird die Datei zusätzlich über ihren akustischen Fingerabdruck (AcoustID) gesucht. Die Treffer stehen auf stdout, der beste zuerst: Nummer, Trefferwert (0–100), Interpret – Titel · Album (Jahr)."
+msgstr "Searches MusicBrainz for the artist and title of the file, or for its file name if it has no title tag. If the environment variable {variable} is set, the file is also looked up by its acoustic fingerprint (AcoustID). The matches are written to stdout, the best first: number, score (0–100), artist – title · album (year)."
+
+#: src/tonspur/cli.py
+msgid "DATEI"
+msgstr "FILE"
+
+#: src/tonspur/cli.py
+msgid "Audio- oder Videodatei"
+msgstr "audio or video file"
+
+#: src/tonspur/cli.py
+msgid "keine Zahl: {text}"
+msgstr "not a number: {text}"
+
+#: src/tonspur/cli.py
+msgid "muss zwischen {low} und {high} liegen"
+msgstr "must be between {low} and {high}"
+
+#: src/tonspur/cli.py
+msgid "muss vierstellig sein, z. B. 1987: {text}"
+msgstr "must have four digits, e.g. 1987: {text}"
+
+#: src/tonspur/cli.py
+msgid "keine ganze Zahl: {text}"
+msgstr "not a whole number: {text}"
+
+#: src/tonspur/cli.py
+msgid "muss mindestens 1 sein"
+msgstr "must be at least 1"
+
+#: src/tonspur/cli.py src/tonspur/gui/queue_panel.py
+msgid "{percent} %"
+msgstr "{percent}%"
+
+#: src/tonspur/cli.py
+msgid "{count} Datei"
+msgid_plural "{count} Dateien"
+msgstr[0] "{count} file"
+msgstr[1] "{count} files"
+
+#: src/tonspur/cli.py
+msgid "Fehler: {message}"
+msgstr "Error: {message}"
+
+#: src/tonspur/cli.py
+msgid "--quality entfällt bei {format}, das Format ist verlustfrei."
+msgstr "--quality does not apply to {format}, the format is lossless."
+
+#: src/tonspur/cli.py
+msgid "Keine Mediendateien gefunden."
+msgstr "No media files found."
+
+#: src/tonspur/cli.py
+msgid "--end muss nach --start liegen."
+msgstr "--end must be after --start."
+
+#: src/tonspur/cli.py
+msgid "--clip braucht --start oder --end."
+msgstr "--clip needs --start or --end."
+
+#: src/tonspur/cli.py
+msgid "Tempo {tempo}×, Tonhöhe {pitch} Halbtöne"
+msgstr "Tempo {tempo}×, pitch {pitch} semitones"
+
+#: src/tonspur/cli.py
+msgid "Abgebrochen, unfertige Dateien wurden gelöscht."
+msgstr "Cancelled, unfinished files were deleted."
+
+#: src/tonspur/cli.py
+msgid "Fertig: {files} konvertiert."
+msgstr "Done: {files} converted."
+
+#: src/tonspur/cli.py
+msgid "Fertig: {converted} von {files} konvertiert, {failed} Fehler."
+msgid_plural "Fertig: {converted} von {files} konvertiert, {failed} Fehler."
+msgstr[0] "Done: {converted} of {files} converted, {failed} error."
+msgstr[1] "Done: {converted} of {files} converted, {failed} errors."
+
+#: src/tonspur/cli.py
+msgid "Fertig: {converted} von {files} konvertiert."
+msgstr "Done: {converted} of {files} converted."
+
+#: src/tonspur/cli.py
+msgid "nicht konvertiert"
+msgstr "not converted"
+
+#: src/tonspur/cli.py
+msgid "Fehler: {name} – {error}"
+msgstr "Error: {name} – {error}"
+
+#: src/tonspur/cli.py
+msgid "Hinweis: {notice}"
+msgstr "Note: {notice}"
+
+#: src/tonspur/cli.py
+msgid "Keine Treffer für {name}."
+msgstr "No matches for {name}."
+
+#: src/tonspur/cli.py
+msgid "[Fingerabdruck]"
+msgstr "[fingerprint]"
+
+#: src/tonspur/cli.py src/tonspur/core/errors.py
+msgid "Abgebrochen."
+msgstr "Cancelled."
+
+#: src/tonspur/core/convert.py
+msgid "{stem} – Ausschnitt {times}"
+msgstr "{stem} – Clip {times}"
+
+#: src/tonspur/core/convert.py
+msgid "Das Tempo muss zwischen {low}× und {high}× liegen."
+msgstr "The tempo must be between {low}× and {high}×."
+
+#: src/tonspur/core/convert.py
+msgid "Die Startzeit darf nicht negativ sein."
+msgstr "The start time must not be negative."
+
+#: src/tonspur/core/convert.py
+msgid "Die Endzeit muss nach der Startzeit liegen."
+msgstr "The end time must be after the start time."
+
+#: src/tonspur/core/convert.py
+msgid "Die Startzeit {start} liegt hinter dem Ende von {name} ({duration})."
+msgstr "The start time {start} lies beyond the end of {name} ({duration})."
+
+#: src/tonspur/core/convert.py
+msgid "Mono"
+msgstr "Mono"
+
+#: src/tonspur/core/convert.py
+msgid "{channels} Kanäle"
+msgstr "{channels} channels"
+
+#: src/tonspur/core/convert.py
+msgid "Kein Stereo"
+msgstr "Not stereo"
+
+#: src/tonspur/core/convert.py
+msgid "{what}: Gesang entfernen nicht möglich, {name} ohne Effekt konvertiert."
+msgstr "{what}: vocals cannot be removed, {name} converted without the effect."
+
+#: src/tonspur/core/convert.py src/tonspur/core/jobs.py src/tonspur/core/preview.py src/tonspur/core/waveform.py
+msgid "{name} enthält keine Tonspur."
+msgstr "{name} has no audio track."
+
+#: src/tonspur/core/convert.py
+msgid "Zielordner {folder} ist nicht beschreibbar: {error}"
+msgstr "Cannot write to the target folder {folder}: {error}"
+
+#: src/tonspur/core/cover.py
+msgid "Das Coverbild {name} ist zu groß ({size} MB, höchstens {limit} MB)."
+msgstr "The cover image {name} is too large ({size} MB, at most {limit} MB)."
+
+#: src/tonspur/core/cover.py
+msgid "Das Coverbild {name} ist nicht lesbar: {error}"
+msgstr "The cover image {name} cannot be read: {error}"
+
+#: src/tonspur/core/cover.py
+msgid "Das Coverbild {name} ist kein JPEG- oder PNG-Bild."
+msgstr "The cover image {name} is not a JPEG or PNG image."
+
+#: src/tonspur/core/cover.py
+msgid "WAV kann kein Cover speichern, {name} wurde ohne Cover gespeichert."
+msgstr "WAV cannot store a cover, {name} was saved without it."
+
+#: src/tonspur/core/cover.py
+msgid "{name}: Cover werden in diesem Format nicht unterstützt."
+msgstr "{name}: covers are not supported in this format."
+
+#: src/tonspur/core/errors.py
+msgid "{name} wurde nicht gefunden. Lege {name} in den Ordner vendor/ oder installiere es so, dass es im PATH liegt."
+msgstr "{name} was not found. Put {name} into the folder vendor/ or install it so that it is on the PATH."
+
+#: src/tonspur/core/errors.py
+msgid "{service} nicht erreichbar."
+msgstr "{service} cannot be reached."
+
+#: src/tonspur/core/ffmpeg.py
+msgid "{tool} ist fehlgeschlagen (Code {code})."
+msgstr "{tool} failed (code {code})."
+
+#: src/tonspur/core/ffmpeg.py
+msgid "{tool} konnte nicht gestartet werden: {error}"
+msgstr "{tool} could not be started: {error}"
+
+#: src/tonspur/core/ffmpeg.py
+msgid "ffprobe hat nach {seconds} s nicht geantwortet."
+msgstr "ffprobe did not answer within {seconds} s."
+
+#: src/tonspur/core/formats.py
+msgid "{format} ist verlustfrei und hat keine Qualitätsstufe."
+msgstr "{format} is lossless and has no quality level."
+
+#: src/tonspur/core/formats.py
+msgid "Qualität {quality} kbit/s gibt es nicht. Möglich sind {levels} kbit/s."
+msgstr "There is no quality of {quality} kbit/s. Possible are {levels} kbit/s."
+
+#: src/tonspur/core/i18n.py
+msgctxt "decimal separator"
+msgid ","
+msgstr "."
+
+#: src/tonspur/core/jobs.py
+msgid "BEREIT"
+msgstr "READY"
+
+#: src/tonspur/core/jobs.py
+msgid "ANALYSIERE…"
+msgstr "ANALYZING…"
+
+#: src/tonspur/core/jobs.py
+msgid "KONVERTIERE {current} VON {total}"
+msgstr "CONVERTING {current} OF {total}"
+
+#: src/tonspur/core/jobs.py
+msgid "FERTIG"
+msgstr "DONE"
+
+#: src/tonspur/core/jobs.py
+msgid "{count} FEHLER"
+msgid_plural "{count} FEHLER"
+msgstr[0] "{count} ERROR"
+msgstr[1] "{count} ERRORS"
+
+#: src/tonspur/core/jobs.py src/tonspur/gui/session.py
+msgid "Unerwarteter Fehler bei {name}: {error}"
+msgstr "Unexpected error with {name}: {error}"
+
+#: src/tonspur/core/lookup.py
+msgid "MusicBrainz nicht erreichbar, Metadaten aus der Quelldatei übernommen."
+msgstr "MusicBrainz cannot be reached, metadata taken from the source file."
+
+#: src/tonspur/core/lookup.py
+msgid "Cover Art Archive nicht erreichbar, es wurde kein Cover aus der Online-Suche übernommen."
+msgstr "Cover Art Archive cannot be reached, no cover was taken from the online search."
+
+#: src/tonspur/core/lookup.py
+msgid "Kein sicherer Online-Treffer für {name}, Metadaten aus der Quelldatei übernommen."
+msgstr "No reliable online match for {name}, metadata taken from the source file."
+
+#: src/tonspur/core/metadata.py
+msgid "Das Jahr muss vierstellig sein, z. B. 1987 (nicht „{year}“)."
+msgstr "The year must have four digits, e.g. 1987 (not “{year}”)."
+
+#: src/tonspur/core/metadata.py
+msgid "Tags konnten nicht in {name} geschrieben werden: {error}"
+msgstr "Tags could not be written to {name}: {error}"
+
+#: src/tonspur/core/metadata.py
+msgid "Tags von {name} sind nicht lesbar: {error}"
+msgstr "The tags of {name} cannot be read: {error}"
+
+#: src/tonspur/core/metadata.py
+msgid "{name}: Tags werden in diesem Format nicht unterstützt."
+msgstr "{name}: tags are not supported in this format."
+
+#: src/tonspur/core/normalize.py
+msgid "Lautheitsmessung lieferte kein Ergebnis."
+msgstr "The loudness measurement gave no result."
+
+#: src/tonspur/core/normalize.py
+msgid "Lautheitsmessung ist unlesbar."
+msgstr "The loudness measurement cannot be read."
+
+#: src/tonspur/core/normalize.py
+msgid "{name} ist nach der Bearbeitung zu leise zum Normalisieren, die Lautstärke bleibt unverändert."
+msgstr "{name} is too quiet to normalize after editing, its volume stays unchanged."
+
+#: src/tonspur/core/normalize.py
+msgid "{name} wurde nur auf {lufs} LUFS angehoben statt {target} LUFS, sonst würde es übersteuern (Spitzen über {peak} dBTP)."
+msgstr "{name} was only raised to {lufs} LUFS instead of {target} LUFS, otherwise it would clip (peaks above {peak} dBTP)."
+
+#: src/tonspur/core/normalize.py
+msgid "{name} wurde nur auf {lufs} LUFS eingestellt statt {target} LUFS, sonst würde es übersteuern (Spitzen über {peak} dBTP)."
+msgstr "{name} was only set to {lufs} LUFS instead of {target} LUFS, otherwise it would clip (peaks above {peak} dBTP)."
+
+#: src/tonspur/core/probe.py
+msgid "Datei nicht gefunden: {path}"
+msgstr "File not found: {path}"
+
+#: src/tonspur/core/probe.py
+msgid "{name} lässt sich nicht lesen: {error}"
+msgstr "{name} cannot be read: {error}"
+
+#: src/tonspur/core/probe.py
+msgid "Unerwartete Antwort von ffprobe für {name}."
+msgstr "Unexpected answer from ffprobe for {name}."
+
+#: src/tonspur/core/timecode.py
+msgid "ungültige Zeitangabe: {text}"
+msgstr "invalid time: {text}"
+
+#: src/tonspur/core/timecode.py
+msgid "{invalid} (Sekunden über 59)"
+msgstr "{invalid} (seconds above 59)"
+
+#: src/tonspur/core/timecode.py
+msgid "{invalid} (Minuten über 59)"
+msgstr "{invalid} (minutes above 59)"
+
+#: src/tonspur/gui/export_tab.py
+msgid "verlustfrei, kein Regler nötig"
+msgstr "lossless, no setting needed"
+
+#: src/tonspur/gui/export_tab.py
+msgid "Auf alle anwenden"
+msgstr "Apply to all"
+
+#: src/tonspur/gui/export_tab.py
+msgid "Überträgt diese Export-Einstellungen auf alle Zeilen der Warteschlange"
+msgstr "Gives every row of the queue these export settings"
+
+#: src/tonspur/gui/export_tab.py
+msgid "Originaltempo\nMitte setzt zurück"
+msgstr "Original tempo\nClick center to reset"
+
+#: src/tonspur/gui/export_tab.py
+msgid "Mono: nicht möglich"
+msgstr "Mono: not possible"
+
+#: src/tonspur/gui/export_tab.py
+msgid "Kein Stereo: nicht möglich"
+msgstr "Not stereo: not possible"
+
+#: src/tonspur/gui/export_tab.py
+msgid "Gesang entfernen braucht eine Stereodatei. Diese Datei wird ohne die Gesangsentfernung abgespielt und konvertiert."
+msgstr "Removing vocals needs a stereo file. This file is played and converted without the vocal removal."
+
+#: src/tonspur/gui/export_tab.py
+msgid "Tonhöhe {change} Halbtöne"
+msgstr "Pitch {change} semitones"
+
+#: src/tonspur/gui/export_tab.py
+msgid "FORMAT"
+msgstr "FORMAT"
+
+#: src/tonspur/gui/export_tab.py
+msgid "Lautstärke normalisieren"
+msgstr "Normalize loudness"
+
+#: src/tonspur/gui/export_tab.py
+msgid "EBU R128, zwei Durchgänge"
+msgstr "EBU R128, two passes"
+
+#: src/tonspur/gui/export_tab.py
+msgid "Gesang entfernen"
+msgstr "Remove vocals"
+
+#: src/tonspur/gui/export_tab.py
+msgid "Center-Kanal, nur Stereo"
+msgstr "Center channel, stereo only"
+
+#: src/tonspur/gui/export_tab.py
+msgid "QUALITÄT in kbit/s"
+msgstr "QUALITY in kbit/s"
+
+#: src/tonspur/gui/export_tab.py
+msgid "TEMPO"
+msgstr "TEMPO"
+
+#: src/tonspur/gui/file_panel.py
+msgid "Keine Datei gewählt"
+msgstr "No file selected"
+
+#: src/tonspur/gui/file_panel.py
+msgid "Vorschau abspielen (Leertaste)"
+msgstr "Play the preview (Space)"
+
+#: src/tonspur/gui/file_panel.py
+msgid "Zum Anfang springen und abspielen (Pos1)"
+msgstr "Jump to the start and play (Home)"
+
+#: src/tonspur/gui/file_panel.py
+msgid "Vorschau anhalten (Leertaste)"
+msgstr "Stop the preview (Space)"
+
+#: src/tonspur/gui/file_panel.py
+msgid "Vorschau wird berechnet … (Klick bricht ab)"
+msgstr "Preparing the preview … (click to cancel)"
+
+#: src/tonspur/gui/metadata_tab.py
+msgid "WAV: Cover wird nicht gespeichert"
+msgstr "WAV: cover is not saved"
+
+#: src/tonspur/gui/metadata_tab.py
+msgid "Kein Cover"
+msgstr "No cover"
+
+#: src/tonspur/gui/metadata_tab.py
+msgid "Suche bei MusicBrainz …"
+msgstr "Searching MusicBrainz …"
+
+#: src/tonspur/gui/metadata_tab.py
+msgid "automatisch gefunden über MusicBrainz"
+msgstr "found automatically via MusicBrainz"
+
+#: src/tonspur/gui/metadata_tab.py
+msgid "Kein sicherer Treffer bei MusicBrainz, Metadaten aus der Quelldatei"
+msgstr "No reliable match at MusicBrainz, metadata from the source file"
+
+#: src/tonspur/gui/metadata_tab.py
+msgid "Online-Suche ausgeschaltet – in der Fußzeile einschalten"
+msgstr "Online search is off – switch it on in the footer"
+
+#: src/tonspur/gui/metadata_tab.py
+msgid "INTERPRET"
+msgstr "ARTIST"
+
+#: src/tonspur/gui/metadata_tab.py
+msgid "TITEL"
+msgstr "TITLE"
+
+#: src/tonspur/gui/metadata_tab.py
+msgid "ALBUM"
+msgstr "ALBUM"
+
+#: src/tonspur/gui/metadata_tab.py
+msgid "KEIN COVER"
+msgstr "NO COVER"
+
+#: src/tonspur/gui/metadata_tab.py
+msgid "Ersetzen"
+msgstr "Replace"
+
+#: src/tonspur/gui/metadata_tab.py
+msgid "JJJJ"
+msgstr "YYYY"
+
+#: src/tonspur/gui/metadata_tab.py
+msgid "Erneut suchen"
+msgstr "Search again"
+
+#: src/tonspur/gui/metadata_tab.py
+msgid "Cover"
+msgstr "Cover"
+
+#: src/tonspur/gui/player.py
+msgid "Kein Audiogerät für die Wiedergabe gefunden."
+msgstr "No audio device found for playback."
+
+#: src/tonspur/gui/player.py
+msgid "Das Audiogerät unterstützt {rate} Hz mit {channels} Kanälen nicht."
+msgstr "The audio device does not support {rate} Hz with {channels} channels."
+
+#: src/tonspur/gui/player.py
+msgid "Die Vorschau konnte nicht geöffnet werden."
+msgstr "The preview could not be opened."
+
+#: src/tonspur/gui/queue_panel.py
+msgid "Im Ordner zeigen"
+msgstr "Show in folder"
+
+#: src/tonspur/gui/queue_panel.py
+msgid "Datei löschen"
+msgstr "Delete file"
+
+#: src/tonspur/gui/queue_panel.py
+msgid "Aus Warteschlange entfernen"
+msgstr "Remove from queue"
+
+#: src/tonspur/gui/queue_panel.py
+msgid "Fertige entfernen"
+msgstr "Remove finished"
+
+#: src/tonspur/gui/queue_panel.py
+msgid "Ausschnitt"
+msgstr "Clip"
+
+#: src/tonspur/gui/queue_panel.py
+msgid "Legt aus den Schnittmarken einen Ausschnitt als eigene Zeile an"
+msgstr "Turns the part between the markers into a clip in a row of its own"
+
+#: src/tonspur/gui/queue_panel.py
+msgid "Ausschnitt {times}"
+msgstr "Clip {times}"
+
+#: src/tonspur/gui/queue_panel.py
+msgid "WARTESCHLANGE"
+msgstr "QUEUE"
+
+#: src/tonspur/gui/queue_panel.py
+msgid "Fehler"
+msgstr "Error"
+
+#: src/tonspur/gui/queue_panel.py
+msgid "Analyse"
+msgstr "Analyzing"
+
+#: src/tonspur/gui/queue_panel.py
+msgid "Hinweis"
+msgstr "Note"
+
+#: src/tonspur/gui/queue_panel.py
+msgid "gewählt"
+msgstr "selected"
+
+#: src/tonspur/gui/queue_panel.py
+msgid "fertig"
+msgstr "done"
+
+#: src/tonspur/gui/queue_panel.py
+msgid "wartet"
+msgstr "waiting"
+
+#: src/tonspur/gui/queue_panel.py
+msgid "Noch keine Dateien"
+msgstr "No files yet"
+
+#: src/tonspur/gui/queue_panel.py
+msgid "+ Dateien hinzufügen"
+msgstr "+ Add files"
+
+#: src/tonspur/gui/session.py
+msgid "Quelldatei"
+msgstr "Source file"
+
+#: src/tonspur/gui/session.py
+msgid "Eigenes Bild"
+msgstr "Own image"
+
+#: src/tonspur/gui/waveform_view.py
+msgid "WELLENFORM WIRD BERECHNET …"
+msgstr "CALCULATING WAVEFORM …"
+
+#: src/tonspur/gui/waveform_view.py
+msgid "KEINE WELLENFORM"
+msgstr "NO WAVEFORM"
+
+#: src/tonspur/gui/waveform_view.py
+msgid "Anfang"
+msgstr "Start"
+
+#: src/tonspur/gui/waveform_view.py
+msgid "Ende"
+msgstr "End"
+
+#: src/tonspur/gui/widgets.py
+msgid "Ziehen, Mausrad oder Pfeiltasten; Klick auf die Mitte setzt zurück"
+msgstr "Drag, scroll or use the arrow keys; click the center to reset"
+
+#: src/tonspur/gui/window.py
+msgid "LOKALE VERARBEITUNG · KEIN UPLOAD"
+msgstr "LOCAL PROCESSING · NO UPLOAD"
+
+#: src/tonspur/gui/window.py
+msgid "ONLINE-SUCHE"
+msgstr "ONLINE SEARCH"
+
+#: src/tonspur/gui/window.py
+msgid "Sucht Tags und Cover bei MusicBrainz, AcoustID und im Cover Art Archive.\nAus: Tonspur verbindet sich nicht mit dem Internet."
+msgstr "Looks up tags and covers at MusicBrainz, AcoustID and the Cover Art Archive.\nOff: Tonspur does not connect to the internet."
+
+#: src/tonspur/gui/window.py
+msgid "ZIEL: NEBEN ORIGINAL"
+msgstr "SAVE TO: NEXT TO ORIGINAL"
+
+#: src/tonspur/gui/window.py
+msgid "Ordner wählen …"
+msgstr "Choose folder …"
+
+#: src/tonspur/gui/window.py
+msgid "Neben Original"
+msgstr "Next to original"
+
+#: src/tonspur/gui/window.py
+msgid "ZIEL: {folder}"
+msgstr "SAVE TO: {folder}"
+
+#: src/tonspur/gui/window.py
+msgid " · Ausschnitt"
+msgstr " · Clip"
+
+#: src/tonspur/gui/window.py
+msgid "{count} Datei konvertieren"
+msgid_plural "{count} Dateien konvertieren"
+msgstr[0] "Convert {count} file"
+msgstr[1] "Convert {count} files"
+
+#: src/tonspur/gui/window.py
+msgid "Version {version}"
+msgstr "Version {version}"
+
+#: src/tonspur/gui/window.py
+msgid "Über Tonspur"
+msgstr "About Tonspur"
+
+#: src/tonspur/gui/window.py
+msgid "EXPORT"
+msgstr "EXPORT"
+
+#: src/tonspur/gui/window.py
+msgid "METADATEN & COVER"
+msgstr "METADATA & COVER"
+
+#: src/tonspur/gui/window.py
+msgid "Abbrechen"
+msgstr "Cancel"
+
+#: src/tonspur/gui/window.py
+msgid "{name} aus der Warteschlange entfernen? Auch sein Ausschnitt wird entfernt."
+msgid_plural "{name} aus der Warteschlange entfernen? Auch seine {count} Ausschnitte werden entfernt."
+msgstr[0] "Remove {name} from the queue? Its clip will be removed as well."
+msgstr[1] "Remove {name} from the queue? Its {count} clips will be removed as well."
+
+#: src/tonspur/gui/window.py
+msgid "Entfernen"
+msgstr "Remove"
+
+#: src/tonspur/gui/window.py
+msgid "{name} in den Papierkorb verschieben?"
+msgstr "Move {name} to the Recycle Bin?"
+
+#: src/tonspur/gui/window.py
+msgid "Löschen"
+msgstr "Delete"
+
+#: src/tonspur/gui/window.py
+msgid "{name} konnte nicht in den Papierkorb verschoben werden."
+msgstr "{name} could not be moved to the Recycle Bin."
+
+#: src/tonspur/gui/window.py
+msgid "Konvertierte Dateien kommen nach {folder}"
+msgstr "Converted files go to {folder}"
+
+#: src/tonspur/gui/window.py
+msgid "Konvertierte Dateien kommen neben das Original"
+msgstr "Converted files go next to the original"
+
+#: src/tonspur/gui/window.py
+msgid "Zielordner wählen"
+msgstr "Choose target folder"
+
+#: src/tonspur/gui/window.py
+msgid "{name} ist nicht mehr vorhanden."
+msgstr "{name} no longer exists."
+
+#: src/tonspur/gui/window.py
+msgid "Audio und Video"
+msgstr "Audio and video"
+
+#: src/tonspur/gui/window.py
+msgid "Alle Dateien"
+msgstr "All files"
+
+#: src/tonspur/gui/window.py
+msgid "Dateien hinzufügen"
+msgstr "Add files"
+
+#: src/tonspur/gui/window.py
+msgid "Cover ersetzen"
+msgstr "Replace cover"
+
+#: src/tonspur/gui/window.py
+msgid "Bilder"
+msgstr "Images"

@@ -16,6 +16,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
+from tonspur.core.i18n import N_, _
 from tonspur.core.timecode import format_time
 from tonspur.core.waveform import Waveform
 from tonspur.gui import theme
@@ -23,10 +24,11 @@ from tonspur.gui.theme import Text
 from tonspur.gui.widgets import text_width
 
 UNKNOWN_DURATION = "--:--"
-LOADING = "WELLENFORM WIRD BERECHNET …"
-UNAVAILABLE = "KEINE WELLENFORM"
-CUT_START_LABEL = "Anfang"
-CUT_END_LABEL = "Ende"
+# Only marked; translated where they are shown (tonspur.core.i18n).
+LOADING = N_("WELLENFORM WIRD BERECHNET …")
+UNAVAILABLE = N_("KEINE WELLENFORM")
+CUT_START_LABEL = N_("Anfang")
+CUT_END_LABEL = N_("Ende")
 
 _LABEL_PADDING = 3  # around the time at the playback line
 _MIN_SELECTION_SECONDS = 0.1
@@ -536,9 +538,9 @@ class Timeline(QWidget):
 
         cuts = []
         if self._start is not None:
-            cuts.append((CUT_START, self._start, CUT_START_LABEL))
+            cuts.append((CUT_START, self._start, _(CUT_START_LABEL)))
         if self._end is not None:
-            cuts.append((CUT_END, self._end, CUT_END_LABEL))
+            cuts.append((CUT_END, self._end, _(CUT_END_LABEL)))
         if not cuts:
             return {}
         height = float(self.height())

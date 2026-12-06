@@ -6,6 +6,7 @@ from enum import StrEnum
 from types import MappingProxyType
 
 from tonspur.core.errors import SettingsError
+from tonspur.core.i18n import _
 
 
 class AudioFormat(StrEnum):
@@ -57,14 +58,20 @@ class FormatSpec:
         """
         if isinstance(self.encoding, LosslessEncoding):
             if quality is not None:
-                raise SettingsError(f"{self.label} ist verlustfrei und hat keine Qualitätsstufe.")
+                raise SettingsError(
+                    _("{format} ist verlustfrei und hat keine Qualitätsstufe.").format(
+                        format=self.label
+                    )
+                )
             return None
         if quality is None:
             return DEFAULT_QUALITY
         if quality not in self.encoding.quality_args:
             levels = ", ".join(str(level) for level in QUALITY_LEVELS)
             raise SettingsError(
-                f"Qualität {quality} kbit/s gibt es nicht. Möglich sind {levels} kbit/s."
+                _("Qualität {quality} kbit/s gibt es nicht. Möglich sind {levels} kbit/s.").format(
+                    quality=quality, levels=levels
+                )
             )
         return quality
 

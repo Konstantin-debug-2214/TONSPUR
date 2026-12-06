@@ -55,6 +55,7 @@ def version_info(file_name: str, description: str) -> VSVersionInfo:
 # The external programs are data to PyInstaller: copied as they are, into bin/.
 datas = [(str(ROOT / "vendor" / name), "bin") for name in BINARIES]
 datas += [(str(ROOT / "src" / "tonspur" / "gui" / "fonts"), "tonspur/gui/fonts")]
+datas += [(str(ROOT / "src" / "tonspur" / "locale"), "tonspur/locale")]  # translations (*.po)
 datas += copy_metadata("tonspur")  # importlib.metadata.version("tonspur")
 
 common = {

@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
 
 from tonspur.core.errors import TonspurError
 from tonspur.core.formats import INPUT_EXTENSIONS, AudioFormat
+from tonspur.core.i18n import N_, _, ngettext
 from tonspur.core.jobs import JobSnapshot, QueuePhase, QueueStatus
 from tonspur.core.preview import Preview
 from tonspur.gui import theme
@@ -86,37 +87,40 @@ def set_caption_color(window: QWidget, value: str) -> bool:
     return bool(result == 0)
 
 
-LOCAL_NOTE = "LOKALE VERARBEITUNG · KEIN UPLOAD"
-ONLINE_SEARCH = "ONLINE-SUCHE"
-ONLINE_TIP = (
+# Texts are only marked here and translated where they are shown (tonspur.core.i18n).
+LOCAL_NOTE = N_("LOKALE VERARBEITUNG · KEIN UPLOAD")
+ONLINE_SEARCH = N_("ONLINE-SUCHE")
+ONLINE_TIP = N_(
     "Sucht Tags und Cover bei MusicBrainz, AcoustID und im Cover Art Archive.\n"
     "Aus: Tonspur verbindet sich nicht mit dem Internet."
 )
 _ONLINE_GAP = 24  # between the footer note and the switch
 _SWITCH_LABEL_GAP = 10
 
-TARGET_NEXT_TO_SOURCE = "ZIEL: NEBEN ORIGINAL"
-CHOOSE_TARGET_ACTION = "Ordner wählen …"
-RESET_TARGET_ACTION = "Neben Original"
+TARGET_NEXT_TO_SOURCE = N_("ZIEL: NEBEN ORIGINAL")
+CHOOSE_TARGET_ACTION = N_("Ordner wählen …")
+RESET_TARGET_ACTION = N_("Neben Original")
 _TARGET_NAME_LENGTH = 28  # longer folder names are shortened in the pill
 
 
 def target_text(out_dir: Path | None) -> str:
     """Text of the target pill in the footer."""
     if out_dir is None:
-        return TARGET_NEXT_TO_SOURCE
+        return _(TARGET_NEXT_TO_SOURCE)
     name = out_dir.name or str(out_dir)  # a drive like D:\ has no name
     if len(name) > _TARGET_NAME_LENGTH:
         name = name[: _TARGET_NAME_LENGTH - 1].rstrip() + "…"
-    return f"ZIEL: {name}"
+    return _("ZIEL: {folder}").format(folder=name)
 
 
-CLIP_SUFFIX = " · Ausschnitt"
+CLIP_SUFFIX = N_(" · Ausschnitt")
 """Behind the name of the original in the file header while a clip is selected."""
 
 
 def files_text(count: int) -> str:
-    return "1 Datei konvertieren" if count == 1 else f"{count} Dateien konvertieren"
+    return ngettext("{count} Datei konvertieren", "{count} Dateien konvertieren", count).format(
+        count=count
+    )
 
 
 class InfoPopup(QFrame):
@@ -126,7 +130,9 @@ class InfoPopup(QFrame):
         super().__init__(parent)
         self.setObjectName("infoPopup")
         self.title = Label(f"TONSPUR {MODEL}", Text.INFO)
-        self.version = Label(f"Version {version('tonspur')}", Text.SMALL, "muted")
+        self.version = Label(
+            _("Version {version}").format(version=version("tonspur")), Text.SMALL, "muted"
+        )
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 12, 16, 12)
         layout.setSpacing(2)
@@ -205,7 +211,7 @@ class MainWindow(QMainWindow):
         self.wordmark = Label("TONSPUR", Text.WORDMARK)
         self.model = Label(MODEL, Text.MODEL, "muted")
         self.info_button = RoundButton("i", size=theme.INFO_BUTTON, style=Text.INFO, checkable=True)
-        self.info_button.setToolTip("Über Tonspur")
+        self.info_button.setToolTip(_("Über Tonspur"))
         self.info_button.toggled.connect(self._toggle_info)
         layout = QHBoxLayout(header)
         layout.setContentsMargins(theme.MARGIN, 0, theme.MARGIN, 0)
@@ -239,7 +245,7 @@ class MainWindow(QMainWindow):
         self.waveform.trimChanged.connect(self._on_trim_changed)
         self.waveform.seekRequested.connect(self._on_seek_requested)
         self.timeline = Timeline()
-        self.tab_bar = TabBar(["EXPORT", "METADATEN & COVER"])
+        self.tab_bar = TabBar([_("EXPORT"), _("METADATEN & COVER")])
         self.export_tab = ExportTab(self.session.options)
         self.export_tab.optionsChanged.connect(self._on_options_changed)
         self.export_tab.applyToAllRequested.connect(self.apply_to_all)
@@ -277,27 +283,27 @@ class MainWindow(QMainWindow):
     def _build_footer(self) -> QWidget:
         footer = QWidget()
         footer.setFixedHeight(theme.FOOTER_HEIGHT)
-        self.local_note = Label(LOCAL_NOTE, Text.HEADING, "muted")
+        self.local_note = Label(_(LOCAL_NOTE), Text.HEADING, "muted")
 
         # Off by default: without it, Tonspur opens no network connection at all.
         self.online_switch = Switch()
         self.online_switch.setChecked(self.session.online_search)
         self.online_switch.toggled.connect(self.set_online_search)
-        self.online_label = Label(ONLINE_SEARCH, Text.HEADING, "muted")
+        self.online_label = Label(_(ONLINE_SEARCH), Text.HEADING, "muted")
         for widget in (self.online_switch, self.online_label):
-            widget.setToolTip(ONLINE_TIP)
+            widget.setToolTip(_(ONLINE_TIP))
 
         self.main_button = PillButton(files_text(0), PillButton.Kind.MAIN)
         self.main_button.clicked.connect(self._on_main_button)
 
         # Where the converted files go; a click offers to choose a folder or to go
         # back to "next to the original".
-        self.target_button = PillButton(TARGET_NEXT_TO_SOURCE, PillButton.Kind.QUIET)
+        self.target_button = PillButton(_(TARGET_NEXT_TO_SOURCE), PillButton.Kind.QUIET)
         self.target_button.clicked.connect(self._show_target_menu)
         self.target_menu = QMenu(self)
-        self.choose_target_action = QAction(CHOOSE_TARGET_ACTION, self.target_menu)
+        self.choose_target_action = QAction(_(CHOOSE_TARGET_ACTION), self.target_menu)
         self.choose_target_action.triggered.connect(self._choose_target_folder)
-        self.reset_target_action = QAction(RESET_TARGET_ACTION, self.target_menu)
+        self.reset_target_action = QAction(_(RESET_TARGET_ACTION), self.target_menu)
         self.reset_target_action.triggered.connect(lambda: self.set_target_folder(None))
         self.target_menu.addAction(self.choose_target_action)
         self.target_menu.addAction(self.reset_target_action)
@@ -376,7 +382,7 @@ class MainWindow(QMainWindow):
 
     def _refresh_main_button(self) -> None:
         if self.session.is_converting():
-            self.main_button.setText("Abbrechen")
+            self.main_button.setText(_("Abbrechen"))
             self.main_button.setEnabled(True)
             return
         count = self.session.pending_count()
@@ -407,7 +413,7 @@ class MainWindow(QMainWindow):
         """File header, waveform and timeline of the selected file."""
         playable = job.info is not None and job.info.audio is not None
         duration = job.info.duration if job.info is not None and playable else None
-        name = job.source.name + (CLIP_SUFFIX if job.parent is not None else "")
+        name = job.source.name + (_(CLIP_SUFFIX) if job.parent is not None else "")
         self.file_header.set_file(name, duration)
         self.waveform.set_file(duration)
         self.timeline.set_duration(duration)
@@ -426,9 +432,9 @@ class MainWindow(QMainWindow):
         if shape is not None:
             self.waveform.set_waveform(shape)
         elif self.session.waveform_failed(job.id) or job.info is None or job.info.audio is None:
-            self.waveform.set_waveform(None, UNAVAILABLE if job.info is not None else "")
+            self.waveform.set_waveform(None, _(UNAVAILABLE) if job.info is not None else "")
         else:
-            self.waveform.set_waveform(None, LOADING)
+            self.waveform.set_waveform(None, _(LOADING))
 
     # --- Session signals ----------------------------------------------------
 
@@ -588,9 +594,13 @@ class MainWindow(QMainWindow):
         job = self.session.job(job_id)
         clips = len(self.session.clips_of(job_id))
         if clips:
-            what = "sein Ausschnitt wird" if clips == 1 else f"seine {clips} Ausschnitte werden"
-            question = f"{job.source.name} aus der Warteschlange entfernen? Auch {what} entfernt."
-            if not self._confirm(question, "Entfernen"):
+            question = ngettext(
+                "{name} aus der Warteschlange entfernen? Auch sein Ausschnitt wird entfernt.",
+                "{name} aus der Warteschlange entfernen? Auch seine {count} Ausschnitte werden "
+                "entfernt.",
+                clips,
+            ).format(name=job.source.name, count=clips)
+            if not self._confirm(question, _("Entfernen")):
                 return False
         self._forget_rows(lambda: self.session.remove(job_id))
         return True
@@ -624,10 +634,15 @@ class MainWindow(QMainWindow):
             return False
         if output.resolve() == job.source.resolve():
             return False  # cannot happen: a conversion never overwrites anything
-        if not self._confirm(f"{output.name} in den Papierkorb verschieben?", "Löschen"):
+        question = _("{name} in den Papierkorb verschieben?").format(name=output.name)
+        if not self._confirm(question, _("Löschen")):
             return False
         if not move_to_trash(output):
-            self._warn(f"{output.name} konnte nicht in den Papierkorb verschoben werden.")
+            self._warn(
+                _("{name} konnte nicht in den Papierkorb verschoben werden.").format(
+                    name=output.name
+                )
+            )
             return False
         self.session.forget_output(job_id, output)
         self._refresh_queue()
@@ -636,7 +651,7 @@ class MainWindow(QMainWindow):
     def _confirm(self, question: str, action: str) -> bool:
         box = QMessageBox(QMessageBox.Icon.Question, "Tonspur", question, parent=self)
         yes = box.addButton(action, QMessageBox.ButtonRole.AcceptRole)
-        box.addButton("Abbrechen", QMessageBox.ButtonRole.RejectRole)
+        box.addButton(_("Abbrechen"), QMessageBox.ButtonRole.RejectRole)
         box.exec()
         return box.clickedButton() is yes
 
@@ -681,9 +696,9 @@ class MainWindow(QMainWindow):
         out_dir = self.session.out_dir
         self.target_button.setText(target_text(out_dir))
         self.target_button.setToolTip(
-            f"Konvertierte Dateien kommen nach {out_dir}"
+            _("Konvertierte Dateien kommen nach {folder}").format(folder=out_dir)
             if out_dir is not None
-            else "Konvertierte Dateien kommen neben das Original"
+            else _("Konvertierte Dateien kommen neben das Original")
         )
         self.reset_target_action.setEnabled(out_dir is not None)
 
@@ -694,28 +709,27 @@ class MainWindow(QMainWindow):
     def _choose_target_folder(self) -> None:
         current = self.session.out_dir
         name = QFileDialog.getExistingDirectory(
-            self, "Zielordner wählen", str(current) if current is not None else ""
+            self, _("Zielordner wählen"), str(current) if current is not None else ""
         )
         if name:
             self.set_target_folder(Path(name))
 
     def _reveal(self, path: object) -> None:
         if isinstance(path, Path) and not reveal_in_folder(path):
-            self._warn(f"{path.name} ist nicht mehr vorhanden.")
+            self._warn(_("{name} ist nicht mehr vorhanden.").format(name=path.name))
 
     def _choose_files(self) -> None:
         patterns = " ".join(f"*{extension}" for extension in sorted(INPUT_EXTENSIONS))
-        names, _ = QFileDialog.getOpenFileNames(
-            self, "Dateien hinzufügen", "", f"Audio und Video ({patterns});;Alle Dateien (*)"
-        )
+        filters = f"{_('Audio und Video')} ({patterns});;{_('Alle Dateien')} (*)"
+        names, _filter = QFileDialog.getOpenFileNames(self, _("Dateien hinzufügen"), "", filters)
         if names:
             self.add_files([Path(name) for name in names])
 
     def _choose_cover(self) -> None:
         if self._selected is None:
             return
-        name, _ = QFileDialog.getOpenFileName(
-            self, "Cover ersetzen", "", "Bilder (*.jpg *.jpeg *.png)"
+        name, _filter = QFileDialog.getOpenFileName(
+            self, _("Cover ersetzen"), "", f"{_('Bilder')} (*.jpg *.jpeg *.png)"
         )
         if not name:
             return

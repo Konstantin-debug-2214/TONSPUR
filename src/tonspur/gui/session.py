@@ -23,6 +23,7 @@ from tonspur.core import lookup, waveform
 from tonspur.core.cover import PNG, Cover, load_image, read_cover
 from tonspur.core.errors import CancelledError, LookupUnavailableError, MetadataError, TonspurError
 from tonspur.core.formats import DEFAULT_QUALITY, FORMATS, AudioFormat
+from tonspur.core.i18n import N_, _
 from tonspur.core.jobs import (
     ExportSettings,
     JobQueue,
@@ -57,9 +58,11 @@ class LookupState(Enum):
 
 
 class CoverOrigin(Enum):
-    SOURCE = "Quelldatei"
+    """Where the cover comes from; the value is shown (translated with _)."""
+
+    SOURCE = N_("Quelldatei")
     ONLINE = "MusicBrainz"
-    OWN = "Eigenes Bild"
+    OWN = N_("Eigenes Bild")
 
 
 @dataclass(frozen=True)
@@ -584,7 +587,9 @@ class Session(QObject):
             result = str(exc)
         except Exception as exc:
             logger.exception("Rendering the preview of %s failed", job.source)
-            result = f"Unerwarteter Fehler bei {job.source.name}: {exc}"
+            result = _("Unerwarteter Fehler bei {name}: {error}").format(
+                name=job.source.name, error=exc
+            )
         self._previewRendered.emit(request, key, result)
 
     def _search(
