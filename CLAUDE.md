@@ -317,6 +317,26 @@ Kataloge werden beim Start im Speicher übersetzt, kompilierte `.mo`-Dateien gib
 - Englische Texte sind amerikanisches Englisch. Großgeschriebene Überschriften und Pillen
   bleiben großgeschrieben; neue Texte in beiden Sprachen auf Platz prüfen (Screenshots).
 
+## Definition of Done für Änderungen an der Oberfläche
+
+Eine Änderung an der Oberfläche (neuer Reiter, neues oder verschobenes Bedienelement,
+neuer Schalter, neuer Hinweis) ist erst fertig, wenn:
+
+1. **Übersetzung:** alle neuen Texte über das Übersetzungssystem laufen und auf Englisch
+   übersetzt sind (siehe „Übersetzungen“).
+2. **Design und Screenshots:** `docs/design.md` nachgetragen ist und die Screenshots in
+   beiden Sprachen neu erzeugt sind (`docs/screenshots/de/` und `en/`, siehe „Tests“).
+3. **Onboarding:** jede neue oder geänderte Stelle der Oberfläche einen passenden oder
+   geänderten Hinweis im Onboarding-Overlay bekommt. Solange das Overlay noch nicht
+   gebaut ist, kommt stattdessen ein kurzer Eintrag in `docs/onboarding-notes.md`
+   (Abschnitt „Elemente“): welches Element, wo, was der Nutzer darüber wissen muss.
+   Geänderte Elemente dort nachziehen, entfernte streichen. Die Liste ist später die
+   Grundlage für das Overlay.
+4. **Hilfe/FAQ:** die Hilfe ergänzt ist, sobald sich aus der Änderung eine typische
+   Nutzerfrage ergibt (etwa aus einem neuen Hinweis oder einer neuen Fehlermeldung).
+   Solange es keine Hilfe in der App gibt, steht die Frage mit kurzer Antwort in
+   `docs/onboarding-notes.md` unter „FAQ-Kandidaten“.
+
 ## Tests
 
 - Testaudio wird in Fixtures per ffmpeg erzeugt
