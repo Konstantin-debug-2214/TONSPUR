@@ -98,7 +98,9 @@ src/tonspur/
 - Eine fertige Zeile wird wieder konvertierbar (`JobQueue.reopen`), sobald sich eine ihrer
   Export-Einstellungen oder eine Schnittmarke ändert oder ihre Datei gelöscht wurde.
 - Entfernen (`JobQueue.remove`, `Session.remove`) bricht eine laufende Konvertierung der
-  Zeile ab und nimmt bei einem Original die Ausschnitte mit; Dateien bleiben. Gelöscht
+  Zeile ab und nimmt bei einem Original die Ausschnitte mit; Dateien bleiben.
+  „Warteschlange leeren“ (Zeilenmenü, `MainWindow.clear_queue`, `Session.clear`) entfernt
+  so alle Zeilen, immer nach Rückfrage. Gelöscht
   wird nur eine Datei, die die Zeile selbst erzeugt hat, nach Rückfrage und in den
   Papierkorb (`shell.move_to_trash`, `QFile.moveToTrash`), nie eine Quelldatei.
 - Eine Zeile merkt sich die Dateien, die sie erzeugt hat (`Session.outputs`). „Im Ordner

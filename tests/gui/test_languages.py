@@ -90,6 +90,7 @@ def test_window_with_files_and_a_clip_in_english(
     assert [action.text() for action in menu.actions() if action.text()] == [
         "Remove from queue",
         "Remove finished",
+        "Clear queue",
     ]
     assert untranslated(visible_texts(window)) == []
 

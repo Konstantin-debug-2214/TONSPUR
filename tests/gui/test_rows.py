@@ -273,7 +273,9 @@ def test_row_is_removed_by_menu_and_by_the_delete_key(
     first, second, third = add(window, *sources)
     assert window.selected_job() == first
 
-    assert menu_texts(window, 1) == ["Aus Warteschlange entfernen", "Fertige entfernen"]
+    assert menu_texts(window, 1) == [
+        "Aus Warteschlange entfernen", "Fertige entfernen", "Warteschlange leeren",
+    ]  # fmt: skip
     trigger(window, "Aus Warteschlange entfernen")
 
     assert [job.id for job in window.session.jobs()] == [first, third]
@@ -405,6 +407,91 @@ def test_finished_rows_are_removed_together(
 
 
 @pytest.mark.ffmpeg
+def test_clearing_the_queue_asks_and_keeps_every_file(
+    window: MainWindow, make_audio: Callable[..., Path], answers: list[tuple[str, str]]
+) -> None:
+    sources = [make_audio(f"{name}.wav", duration=40.0) for name in ("Eins", "Zwei")]
+    first, _second = add(window, *sources)
+    convert(window)
+    window.select(first)
+    wait_until(lambda: window.waveform.waveform() is not None)
+    set_trim(window, 10.5, 31.5)
+    assert window.make_clip() is not None
+    (third,) = add(window, make_audio("Drei.wav", duration=1.0))
+    window.select(third)
+    files = sorted(sources[0].parent.iterdir())
+
+    answers.reply = False  # type: ignore[attr-defined]
+    menu_texts(window, 2)
+    trigger(window, "Warteschlange leeren")
+    question = "Warteschlange leeren? 4 Zeilen werden entfernt, keine Datei wird gelöscht."
+    assert answers == [(question, "Leeren")]
+    assert len(window.session.jobs()) == 4, "refused"
+    assert window.selected_job() == third
+
+    answers.reply = True  # type: ignore[attr-defined]
+    menu_texts(window, 0)
+    trigger(window, "Warteschlange leeren")
+
+    assert len(answers) == 2
+    assert window.session.jobs() == [] and window.selected_job() is None
+    assert window.queue_panel.list.rows.row_count() == 0
+    assert window.queue_panel.heading.count.text() == "0"
+    assert window.waveform.duration() is None
+    assert not window.main_button.isEnabled()
+    assert sorted(sources[0].parent.iterdir()) == files, "no file is touched"
+    assert window.clear_queue() is False and len(answers) == 2, "nothing to clear: no question"
+
+    # The queue goes on working after all that.
+    (again,) = add(window, make_audio("Vier.wav", duration=1.0))
+    convert(window)
+    assert window.session.job(again).state is JobState.DONE
+    assert layout_problems(window) == []
+
+
+@pytest.mark.ffmpeg
+def test_clearing_the_queue_cancels_a_running_conversion(
+    window: MainWindow, make_audio: Callable[..., Path], answers: list[tuple[str, str]]
+) -> None:
+    source = make_audio("Lang.wav", duration=600.0, sample_rate=8000)
+    (job_id,) = add(window, source, make_audio("Kurz.wav", duration=1.0))[:1]
+    window.export_tab.format_buttons[AudioFormat.FLAC].click()
+    window.export_tab.normalize_switch.click()
+    window.main_button.click()
+    wait_until(lambda: window.session.job(job_id).state is JobState.RUNNING)
+
+    assert window.clear_queue() is True
+
+    assert answers == [
+        (
+            "Warteschlange leeren? 2 Zeilen werden entfernt, keine Datei wird gelöscht. "
+            "Die laufende Konvertierung wird abgebrochen.",
+            "Leeren",
+        )
+    ]
+    assert window.session.jobs() == []
+    wait_until(lambda: not window.session.is_converting())
+    wait_until(lambda: window.main_button.text() == "0 Dateien konvertieren")
+    wait_until(lambda: window.queue_panel.heading.status.text() == "BEREIT")
+    assert sorted(path.name for path in source.parent.glob("Lang*")) == ["Lang.wav"]
+
+
+def test_one_row_is_named_in_the_singular(
+    window: MainWindow, answers: list[tuple[str, str]]
+) -> None:
+    window.session.set_online_search(False)
+    window.add_files([Path("Fehlt.wav")])
+    answers.reply = False  # type: ignore[attr-defined]
+
+    assert window.clear_queue() is False
+
+    assert answers == [
+        ("Warteschlange leeren? 1 Zeile wird entfernt, keine Datei wird gelöscht.", "Leeren")
+    ]
+    assert len(window.session.jobs()) == 1
+
+
+@pytest.mark.ffmpeg
 def test_file_made_by_tonspur_goes_to_the_recycle_bin(
     window: MainWindow,
     make_audio: Callable[..., Path],
@@ -421,6 +508,7 @@ def test_file_made_by_tonspur_goes_to_the_recycle_bin(
     answers.reply = False  # type: ignore[attr-defined]
     assert menu_texts(window, 0) == [
         "Im Ordner zeigen", "Datei löschen", "Aus Warteschlange entfernen", "Fertige entfernen",
+        "Warteschlange leeren",
     ]  # fmt: skip
     trigger(window, "Datei löschen")
     assert answers == [("Lied Ä.mp3 in den Papierkorb verschieben?", "Löschen")]
@@ -460,6 +548,7 @@ def test_row_remembers_the_files_it_made(
     assert window.session.job(job_id).state is JobState.READY
     assert menu_texts(window, 0) == [
         "Im Ordner zeigen", "Datei löschen", "Aus Warteschlange entfernen", "Fertige entfernen",
+        "Warteschlange leeren",
     ]  # fmt: skip
     trigger(window, "Im Ordner zeigen")
     assert shown == [first]
@@ -480,7 +569,9 @@ def test_row_remembers_the_files_it_made(
     trigger(window, "Im Ordner zeigen")
     assert shown == [first, first]
     first.unlink()
-    assert menu_texts(window, 0) == ["Aus Warteschlange entfernen", "Fertige entfernen"]
+    assert menu_texts(window, 0) == [
+        "Aus Warteschlange entfernen", "Fertige entfernen", "Warteschlange leeren",
+    ]  # fmt: skip
     assert window.delete_file(job_id) is False
     assert source.exists()
 

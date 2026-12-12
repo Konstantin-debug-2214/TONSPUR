@@ -222,8 +222,8 @@ Jede Zeile hat ein Menü; ein Rechtsklick wählt die Zeile nicht aus.
   markierter Datei) und „Datei löschen“. Die Zeile merkt sich ihre erzeugten Dateien:
   Beide Einträge gelten der zuletzt erzeugten, die noch existiert, auch wenn die Zeile
   inzwischen wieder wartet. Existiert keine mehr, fehlen die Einträge.
-- **Jede Zeile**, nach einer Trennlinie: „Aus Warteschlange entfernen“ und „Fertige
-  entfernen“ (gesperrt, solange keine Zeile fertig ist).
+- **Jede Zeile**, nach einer Trennlinie: „Aus Warteschlange entfernen“, „Fertige
+  entfernen“ (gesperrt, solange keine Zeile fertig ist) und „Warteschlange leeren“.
 - Menüs: `surface`, Rand `line`, Radius 10 px, der Eintrag unter der Maus `accent_soft`.
 
 ### Entfernen und Löschen
@@ -237,6 +237,11 @@ Jede Zeile hat ein Menü; ein Rechtsklick wählt die Zeile nicht aus.
   gewählt.
 - **Fertige entfernen:** entfernt alle fertigen Zeilen ohne Rückfrage. Ein fertiges
   Original bleibt stehen, solange einer seiner Ausschnitte noch nicht fertig ist.
+- **Warteschlange leeren:** entfernt alle Zeilen samt Ausschnitten, immer nach Rückfrage
+  („Warteschlange leeren? 4 Zeilen werden entfernt, keine Datei wird gelöscht.“, Knöpfe
+  „Leeren“/„Abbrechen“). Läuft gerade eine Konvertierung, sagt die Rückfrage zusätzlich
+  „Die laufende Konvertierung wird abgebrochen.“; sie wird wie beim Entfernen einer Zeile
+  abgebrochen, halbfertige Dateien werden gelöscht. Danach ist keine Zeile gewählt.
 - **Datei löschen:** nur für Dateien, die Tonspur selbst erzeugt hat (die zuletzt
   erzeugte, noch vorhandene Datei der Zeile). Nach Rückfrage („Lied.mp3 in den Papierkorb
   verschieben?“, „Löschen“/„Abbrechen“) wandert sie in den Papierkorb; die Zeile bleibt.

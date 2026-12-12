@@ -237,6 +237,7 @@ def test_finished_row_can_be_shown_in_its_folder(
     assert menu is not None and menu.isVisible()
     assert [action.text() for action in menu.actions()] == [
         "Im Ordner zeigen", "Datei löschen", "", "Aus Warteschlange entfernen", "Fertige entfernen",
+        "Warteschlange leeren",
     ]  # fmt: skip
     assert menu.actions()[2].isSeparator()
 
@@ -260,9 +261,10 @@ def test_rows_that_are_not_finished_can_only_be_removed(window: MainWindow) -> N
         right_click(window, row)
         menu = window.queue_panel.menu
         assert menu is not None
-        remove, remove_done = menu.actions()
+        remove, remove_done, clear = menu.actions()
         assert remove.text() == "Aus Warteschlange entfernen" and remove.isEnabled()
         assert remove_done.text() == "Fertige entfernen" and not remove_done.isEnabled()
+        assert clear.text() == "Warteschlange leeren" and clear.isEnabled()
         menu.close()
 
     assert window.queue_panel.context_menu(99) is None
@@ -281,7 +283,7 @@ def test_failed_row_shows_its_error_message(window: MainWindow, launched: list[o
 
     menu = window.queue_panel.menu
     assert menu is not None and menu.isVisible()
-    action, separator, remove, _ = menu.actions()
+    action, separator, remove, _remove_done, _clear = menu.actions()
     assert separator.isSeparator() and remove.text() == "Aus Warteschlange entfernen"
     assert isinstance(action, QWidgetAction)
     label = action.defaultWidget()

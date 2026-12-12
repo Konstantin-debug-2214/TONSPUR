@@ -169,7 +169,7 @@ def test_menu_tells_the_notices_word_for_word(panel: QueuePanel) -> None:
     menu = panel.context_menu(1)
 
     assert menu is not None
-    first, second, separator, remove, remove_done = menu.actions()
+    first, second, separator, remove, remove_done, clear = menu.actions()
     for action, notice in ((first, MONO), (second, LIMIT)):
         assert isinstance(action, QWidgetAction)
         label = action.defaultWidget()
@@ -177,8 +177,8 @@ def test_menu_tells_the_notices_word_for_word(panel: QueuePanel) -> None:
         assert label.text() == notice and label.property("tone") == "accent"
         assert label.wordWrap() and label.width() == theme.MENU_TEXT_WIDTH
     assert separator.isSeparator()
-    assert [remove.text(), remove_done.text()] == [
-        "Aus Warteschlange entfernen", "Fertige entfernen",
+    assert [remove.text(), remove_done.text(), clear.text()] == [
+        "Aus Warteschlange entfernen", "Fertige entfernen", "Warteschlange leeren",
     ]  # fmt: skip
 
 

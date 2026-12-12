@@ -344,6 +344,15 @@ class Session(QObject):
                 removed += self.remove(job.id)
         return removed
 
+    def clear(self) -> list[int]:
+        """Remove every row, clips included; running conversions are cancelled (``remove``).
+        No file is deleted. Returns the removed ids."""
+        removed: list[int] = []
+        for job in self._queue.jobs():
+            if job.id not in removed:
+                removed += self.remove(job.id)
+        return removed
+
     def forget_output(self, job_id: int, output: Path) -> None:
         """A file of this row is gone. If it was the result of the finished row, the
         row can be converted again."""

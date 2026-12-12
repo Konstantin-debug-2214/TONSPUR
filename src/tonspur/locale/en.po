@@ -627,6 +627,10 @@ msgid "Fertige entfernen"
 msgstr "Remove finished"
 
 #: src/tonspur/gui/queue_panel.py
+msgid "Warteschlange leeren"
+msgstr "Clear queue"
+
+#: src/tonspur/gui/queue_panel.py
 msgid "Ausschnitt"
 msgstr "Clip"
 
@@ -793,6 +797,20 @@ msgstr[1] "Remove {name} from the queue? Its {count} clips will be removed as we
 #: src/tonspur/gui/window.py
 msgid "Entfernen"
 msgstr "Remove"
+
+#: src/tonspur/gui/window.py
+msgid "Warteschlange leeren? {count} Zeile wird entfernt, keine Datei wird gelöscht."
+msgid_plural "Warteschlange leeren? {count} Zeilen werden entfernt, keine Datei wird gelöscht."
+msgstr[0] "Clear the queue? {count} row will be removed, no file will be deleted."
+msgstr[1] "Clear the queue? {count} rows will be removed, no file will be deleted."
+
+#: src/tonspur/gui/window.py
+msgid "Die laufende Konvertierung wird abgebrochen."
+msgstr "The running conversion will be cancelled."
+
+#: src/tonspur/gui/window.py
+msgid "Leeren"
+msgstr "Clear"
 
 #: src/tonspur/gui/window.py
 msgid "{name} in den Papierkorb verschieben?"

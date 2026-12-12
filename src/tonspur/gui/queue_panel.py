@@ -63,6 +63,7 @@ REVEAL_ACTION = N_("Im Ordner zeigen")
 DELETE_FILE_ACTION = N_("Datei löschen")
 REMOVE_ACTION = N_("Aus Warteschlange entfernen")
 REMOVE_DONE_ACTION = N_("Fertige entfernen")
+CLEAR_ACTION = N_("Warteschlange leeren")
 CLIP_BUTTON = N_("Ausschnitt")
 CLIP_TOOLTIP = N_("Legt aus den Schnittmarken einen Ausschnitt als eigene Zeile an")
 
@@ -453,6 +454,7 @@ class QueuePanel(QWidget):
     deleteFileRequested = Signal(int)  # noqa: N815 (job id of a finished row)
     removeRequested = Signal(int)  # noqa: N815 (job id)
     removeDoneRequested = Signal()  # noqa: N815
+    clearRequested = Signal()  # noqa: N815
 
     def __init__(self) -> None:
         super().__init__()
@@ -513,7 +515,7 @@ class QueuePanel(QWidget):
         """The menu of a row. The file it has written last can be shown in its folder
         or deleted, also when the row waits to be converted again. A failed row tells
         what went wrong, a finished one its notices; every row can be removed from the
-        queue, and so can all finished ones at once."""
+        queue, and so can all finished ones or all rows at once."""
         job = self._jobs.get(job_id)
         if job is None:
             return None
@@ -549,6 +551,7 @@ class QueuePanel(QWidget):
         add(_(REMOVE_ACTION), lambda: self.removeRequested.emit(job_id))
         done = any(other.state is JobState.DONE for other in self._jobs.values())
         add(_(REMOVE_DONE_ACTION), self.removeDoneRequested.emit, enabled=done)
+        add(_(CLEAR_ACTION), self.clearRequested.emit)
         return menu
 
     def show_context_menu(self, job_id: int, position: QPoint) -> None:

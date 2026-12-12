@@ -345,6 +345,7 @@ class MainWindow(QMainWindow):
         self.queue_panel.revealRequested.connect(self._reveal)
         self.queue_panel.removeRequested.connect(self.remove_row)
         self.queue_panel.removeDoneRequested.connect(self.remove_done)
+        self.queue_panel.clearRequested.connect(self.clear_queue)
         self.queue_panel.deleteFileRequested.connect(self.delete_file)
 
         self.file_header = FileHeader()
@@ -716,6 +717,24 @@ class MainWindow(QMainWindow):
     def remove_done(self) -> None:
         """Take every finished row out of the queue."""
         self._forget_rows(self.session.remove_done)
+
+    def clear_queue(self) -> bool:
+        """Take every row out of the queue, after asking; running conversions are
+        cancelled. No file is deleted."""
+        count = len(self.session.jobs())
+        if not count:
+            return False
+        question = ngettext(
+            "Warteschlange leeren? {count} Zeile wird entfernt, keine Datei wird gelöscht.",
+            "Warteschlange leeren? {count} Zeilen werden entfernt, keine Datei wird gelöscht.",
+            count,
+        ).format(count=count)
+        if self.session.is_converting():
+            question += " " + _("Die laufende Konvertierung wird abgebrochen.")
+        if not self._confirm(question, _("Leeren")):
+            return False
+        self._forget_rows(self.session.clear)
+        return True
 
     def _forget_rows(self, remove: Callable[[], list[int]]) -> None:
         before = [job.id for job in self.session.jobs()]

@@ -33,9 +33,12 @@ Format: **Element** (wo): was der Nutzer darüber wissen muss.
   BEREIT, KONVERTIERE 2 VON 3, 1 FEHLER.
 - **Rechtsklick-Menü** (auf einer Zeile): zeigt Fehler oder Hinweise im Wortlaut, „Im
   Ordner zeigen“ und „Datei löschen“ für die erzeugte Datei, „Aus Warteschlange
-  entfernen“ und „Fertige entfernen“. Entfernen löscht keine Datei; „Datei löschen“
-  betrifft nur von Tonspur erzeugte Dateien und verschiebt sie in den Papierkorb.
-  Originale werden nie gelöscht.
+  entfernen“, „Fertige entfernen“ und „Warteschlange leeren“. Entfernen und Leeren löschen
+  keine Datei; „Datei löschen“ betrifft nur von Tonspur erzeugte Dateien und verschiebt
+  sie in den Papierkorb. Originale werden nie gelöscht.
+- **Warteschlange leeren** (Rechtsklick-Menü, letzter Eintrag): nimmt nach einer Rückfrage
+  alle Zeilen heraus, auch Ausschnitte. Eine laufende Konvertierung wird abgebrochen, ihre
+  halbfertige Datei gelöscht; fertige Dateien und Originale bleiben.
 - **Entf-Taste:** nimmt die gewählte Zeile aus der Warteschlange.
 
 ### Schnitt und Vorschau (rechte Spalte, oben)
@@ -119,6 +122,9 @@ Fragen, die sich aus Hinweisen und Meldungen der App ergeben, mit der Antwort in
 - **„Das Audiogerät unterstützt … Hz mit … Kanälen nicht.“** Das Ausgabegerät kann die
   Vorschau in diesem Format nicht abspielen; ein anderes Gerät in Windows wählen. Der
   Export ist davon nicht betroffen.
+- **Löscht „Warteschlange leeren“ meine Dateien?** Nein. Es nimmt nur die Zeilen aus der
+  Liste; Originale und fertig konvertierte Dateien bleiben, wo sie sind. Nur die halbfertige
+  Datei einer gerade abgebrochenen Konvertierung wird gelöscht.
 - **Warum heißt meine Datei „Lied (1).mp3“?** Tonspur überschreibt nie eine vorhandene
   Datei. Gibt es den Namen schon, bekommt die neue Datei „ (1)“, „ (2)“ usw.
 - **Warum kann ich bei WAV oder FLAC keine Qualität wählen?** Beide Formate sind
