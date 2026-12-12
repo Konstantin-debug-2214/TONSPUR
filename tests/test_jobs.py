@@ -1,6 +1,9 @@
+import gc
 import subprocess
 import threading
 import time
+import types
+import weakref
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -9,9 +12,11 @@ import pytest
 
 from tonspur.core import convert as convert_module
 from tonspur.core import ffmpeg as ffmpeg_module
+from tonspur.core import i18n
 from tonspur.core import jobs as jobs_module
-from tonspur.core.errors import FfmpegError, SettingsError
+from tonspur.core.errors import ConversionError, FfmpegError, SettingsError
 from tonspur.core.formats import AudioFormat
+from tonspur.core.i18n import Message
 from tonspur.core.jobs import (
     ExportSettings,
     JobQueue,
@@ -600,3 +605,166 @@ def test_remove_while_the_file_is_analysed(
         queue.remove(job_id)
     assert queue.wait(timeout=30)
     assert queue.jobs() == [] and queue.status().phase is QueuePhase.READY
+
+
+# --- Failed jobs keep no exception ----------------------------------------------
+
+
+class _Boom(Exception):
+    """An unexpected error (a Python subclass, so a weak reference can watch it)."""
+
+
+class _DiskError(OSError):
+    """An error of the system inside a TonspurError, as convert() raises it."""
+
+
+def _tonspur_error() -> Exception:
+    return ConversionError(
+        Message(
+            "Zielordner {folder} ist nicht beschreibbar: {error}",
+            folder="Musik",
+            error=_DiskError("Zugriff verweigert"),
+        )
+    )
+
+
+def _unexpected_error() -> Exception:
+    return _Boom("kaputt")
+
+
+_ERRORS = {
+    "tonspur": (
+        _tonspur_error,
+        "Zielordner Musik ist nicht beschreibbar: Zugriff verweigert",
+        "Cannot write to the target folder Musik: Zugriff verweigert",
+    ),
+    "unexpected": (
+        _unexpected_error,
+        "Unerwarteter Fehler bei {name}: _Boom: kaputt",
+        "Unexpected error with {name}: _Boom: kaputt",
+    ),
+}
+
+
+def _exceptions_in(root: object) -> list[BaseException]:
+    """Every exception reachable from ``root``; classes, modules and functions are not
+    followed (they lead to everything)."""
+    skipped = (
+        type,
+        types.ModuleType,
+        types.FunctionType,
+        types.BuiltinFunctionType,
+        types.MethodType,
+    )
+    found: list[BaseException] = []
+    seen: set[int] = set()
+    todo = [root]
+    while todo:
+        item = todo.pop()
+        if id(item) in seen or isinstance(item, skipped):
+            continue
+        seen.add(id(item))
+        if isinstance(item, BaseException):
+            found.append(item)
+        todo.extend(gc.get_referents(item))
+    return found
+
+
+def _raising(make: Callable[[], Exception], raised: list[weakref.ref[BaseException]]) -> Any:
+    """A stand-in for probe or convert that raises ``make()`` and watches the exception
+    and the one inside it."""
+
+    def fail(*args: Any, **kwargs: Any) -> Any:
+        exc = make()
+        raised.append(weakref.ref(exc))
+        inner = exc.args[0]._fields.get("error") if isinstance(exc, ConversionError) else None
+        if isinstance(inner, BaseException):
+            raised.append(weakref.ref(inner))
+        raise exc
+
+    return fail
+
+
+@pytest.fixture
+def quiet_jobs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """pytest keeps every log record, and logger.exception puts the exception in it."""
+    monkeypatch.setattr(jobs_module.logger, "disabled", True)
+
+
+def _check_failed_job(job: JobSnapshot, raised: list[weakref.ref[BaseException]]) -> None:
+    assert job.state is JobState.FAILED
+    assert _exceptions_in(job) == []
+    del job
+    gc.collect()
+    assert raised and all(ref() is None for ref in raised)
+
+
+def test_exceptions_in_finds_a_kept_exception() -> None:
+    boom = _Boom("kaputt")
+    assert _exceptions_in(types.SimpleNamespace(errors=(boom,))) == [boom]
+
+
+@pytest.mark.usefixtures("quiet_jobs")
+@pytest.mark.parametrize("kind", _ERRORS)
+def test_failed_analysis_keeps_no_exception(
+    kind: str,
+    tmp_path: Path,
+    queue_factory: Callable[..., JobQueue],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    make, german, _english = _ERRORS[kind]
+    raised: list[weakref.ref[BaseException]] = []
+    monkeypatch.setattr(jobs_module, "probe", _raising(make, raised))
+    queue = queue_factory(max_workers=1)
+
+    queue.add([tmp_path / "Lied.wav"], MP3)
+    assert queue.wait(timeout=30)
+
+    [job] = queue.jobs()
+    assert job.error == german.format(name="Lied.wav")
+    _check_failed_job(job, raised)
+
+
+@pytest.mark.ffmpeg
+@pytest.mark.usefixtures("quiet_jobs")
+@pytest.mark.parametrize("kind", _ERRORS)
+def test_failed_conversion_keeps_no_exception(
+    kind: str,
+    make_audio: Callable[..., Path],
+    queue_factory: Callable[..., JobQueue],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    make, german, _english = _ERRORS[kind]
+    raised: list[weakref.ref[BaseException]] = []
+    monkeypatch.setattr(jobs_module, "convert", _raising(make, raised))
+    queue = queue_factory(max_workers=1)
+
+    run_queue(queue, [make_audio("Lied.wav")])
+
+    [job] = queue.jobs()
+    assert job.error == german.format(name="Lied.wav")
+    _check_failed_job(job, raised)
+
+
+@pytest.mark.usefixtures("quiet_jobs")
+@pytest.mark.parametrize("kind", _ERRORS)
+def test_error_of_a_failed_job_follows_the_language(
+    kind: str,
+    tmp_path: Path,
+    queue_factory: Callable[..., JobQueue],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    make, german, english = _ERRORS[kind]
+    monkeypatch.setattr(jobs_module, "probe", _raising(make, []))
+    queue = queue_factory(max_workers=1)
+    queue.add([tmp_path / "Lied.wav"], MP3)
+    assert queue.wait(timeout=30)
+    [job] = queue.jobs()
+    assert job.error is not None
+    assert str(job.error) == german.format(name="Lied.wav")
+
+    i18n.set_language("en")
+
+    assert str(job.error) == english.format(name="Lied.wav")
+    [again] = queue.jobs()
+    assert str(again.error) == english.format(name="Lied.wav")

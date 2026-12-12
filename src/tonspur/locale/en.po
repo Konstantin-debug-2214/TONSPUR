@@ -364,6 +364,10 @@ msgstr "."
 msgid ""
 msgstr "Project-Id-Version: Tonspur\nLanguage: en\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nPlural-Forms: nplurals=2; plural=(n != 1);\n"
 
+#: src/tonspur/core/jobs.py src/tonspur/gui/session.py
+msgid "Unerwarteter Fehler bei {name}: {error}"
+msgstr "Unexpected error with {name}: {error}"
+
 #: src/tonspur/core/jobs.py
 msgid "BEREIT"
 msgstr "READY"
@@ -385,10 +389,6 @@ msgid "{count} FEHLER"
 msgid_plural "{count} FEHLER"
 msgstr[0] "{count} ERROR"
 msgstr[1] "{count} ERRORS"
-
-#: src/tonspur/core/jobs.py src/tonspur/gui/session.py
-msgid "Unerwarteter Fehler bei {name}: {error}"
-msgstr "Unexpected error with {name}: {error}"
 
 #: src/tonspur/core/lookup.py
 msgid "MusicBrainz nicht erreichbar, Metadaten aus der Quelldatei übernommen."

@@ -2,6 +2,7 @@
 is chosen as documented (tonspur.core.i18n)."""
 
 import ast
+import gc
 import gettext
 import io
 import string
@@ -282,6 +283,25 @@ def test_message_fields_follow_the_language_too() -> None:
     i18n.set_language("de")
     assert str(kept) == "Lied.wav enthält keine Tonspur."
     assert "0,50×" in str(number)
+
+
+def test_message_keeps_no_exception() -> None:
+    inner = Message("{name} enthält keine Tonspur.", name="Lied.wav")
+    messages = [
+        Message.of(ValueError("roh")),
+        Message.of(ConversionError(inner)),
+        Message(
+            "Zielordner {folder} ist nicht beschreibbar: {error}", folder="x", error=OSError("voll")
+        ),
+        Message("Unerwarteter Fehler bei {name}: {error}", name="x", error=CancelledError()),
+    ]
+
+    for message in messages:
+        assert not any(isinstance(item, BaseException) for item in gc.get_referents(message))
+        assert not any(isinstance(field, BaseException) for field in message._fields.values())
+    assert messages[0] == "roh"
+    assert messages[1] is inner
+    assert messages[2] == "Zielordner x ist nicht beschreibbar: voll"
 
 
 def test_message_compares_like_its_text() -> None:

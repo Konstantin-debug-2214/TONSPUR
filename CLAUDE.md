@@ -280,9 +280,14 @@ Kataloge werden beim Start im Speicher übersetzt, kompilierte `.mo`-Dateien gib
 - **Gespeicherte Texte erst beim Anzeigen übersetzen:** Fehlermeldungen (Exceptions aus
   `core`) und Hinweise von Jobs sind `Message("Muster {name}", name=…)`, nicht
   `_(…).format(…)`; sie werden bei jedem `str()` in der aktuellen Sprache gezeigt, Felder
-  (auch andere Messages, Exceptions, `Number` für Dezimalzahlen) ebenso. So folgen auch
-  Meldungen, die vor einem Sprachwechsel entstanden sind. Die GUI ruft `str()` erst beim
-  Anzeigen auf und hält keine übersetzten Kopien fest.
+  (auch andere Messages, `Number` für Dezimalzahlen) ebenso. So folgen auch Meldungen, die
+  vor einem Sprachwechsel entstanden sind. Die GUI ruft `str()` erst beim Anzeigen auf und
+  hält keine übersetzten Kopien fest.
+- **Eine `Message` und ein `JobSnapshot` halten nie ein Exception-Objekt** (dessen
+  Traceback bindet die Variablen jedes Frames): Eine `TonspurError` als Feld oder in
+  `Message.of` wird durch ihre Message ersetzt und folgt weiter der Sprache, jede andere
+  Exception sofort durch `str(exc)`. Unerwartete Fehler eines Jobs speichern einen fertigen
+  Text mit Typname in der Meldung „Unerwarteter Fehler bei …“ (`jobs._unexpected_error`).
 - **Texte der GUI:** feste Texte mit `widgets.translated(widget, N_("…"), tip=…,
   placeholder=…)` setzen, nicht mit `setText(_(…))`; `MainWindow.retranslate()` setzt sie
   beim Sprachwechsel neu. Texte, die vom Zustand abhängen, setzt ihr Besitzer neu (eine

@@ -66,6 +66,14 @@ def expand_sources(paths: Iterable[Path]) -> list[Path]:
     return result
 
 
+def _unexpected_error(source: Path, exc: Exception) -> Message:
+    """The error of a job for an exception tonspur.core does not raise itself. It keeps
+    a finished text (type and message of the exception), not the exception: that holds
+    the traceback and with it the variables of the worker."""
+    detail = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
+    return Message("Unerwarteter Fehler bei {name}: {error}", name=source.name, error=detail)
+
+
 @dataclass(frozen=True)
 class ExportSettings:
     format: AudioFormat
@@ -461,7 +469,7 @@ class JobQueue:
             error = Message.of(exc)
         except Exception as exc:
             logger.exception("Analysis of %s failed", source)
-            error = Message("Unerwarteter Fehler bei {name}: {error}", name=source.name, error=exc)
+            error = _unexpected_error(source, exc)
 
         with self._lock:
             job = self._jobs.get(job_id)
@@ -523,7 +531,7 @@ class JobQueue:
             error = Message.of(exc)
         except Exception as exc:
             logger.exception("Conversion of %s failed", source)
-            error = Message("Unerwarteter Fehler bei {name}: {error}", name=source.name, error=exc)
+            error = _unexpected_error(source, exc)
 
         with self._lock:
             finished = self._jobs.get(job_id)

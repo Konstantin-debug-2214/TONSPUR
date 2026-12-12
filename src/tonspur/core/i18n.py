@@ -359,13 +359,27 @@ class Number:
         return f"Number({self.value!r}, {self.digits})"
 
 
+def _without_exception(value: object) -> object:
+    """``value`` as a ``Message`` keeps it: never an exception, which holds its
+    traceback and with it the variables of every frame it passed. An exception that
+    carries a Message (a ``TonspurError``) is replaced by that Message, which still
+    follows the language; any other exception by its text, as it reads now."""
+    if not isinstance(value, BaseException):
+        return value
+    if len(value.args) == 1 and isinstance(value.args[0], Message):
+        return value.args[0]
+    return str(value)
+
+
 class Message:
     """A text that is translated each time it is shown (``str``), not when it is made.
 
     For texts that are kept and may be shown after the language has changed: the
     message of an exception, the error and the notices of a job. ``text`` is a German
     pattern as for ``_``, the fields are filled in when it is shown; a field that is a
-    Message, an exception carrying one or a ``Number`` follows the language too.
+    Message or a ``Number`` follows the language too. A field that is an exception is
+    not kept: a ``TonspurError`` is replaced by its Message (so it follows the language),
+    any other exception by its text at once (``_without_exception``).
 
     It compares equal to the string it shows, and ``in`` looks into that string.
     """
@@ -374,13 +388,15 @@ class Message:
 
     def __init__(self, text: str, /, **fields: object) -> None:
         self._text: str | None = text
-        self._fields = fields
+        self._fields = {name: _without_exception(value) for name, value in fields.items()}
         self._suffix = ""
 
     @classmethod
     def of(cls, value: object) -> "Message":
-        """``value`` as a message: a message stays itself; anything else, above all an
-        exception, shows ``str(value)`` at the moment it is shown."""
+        """``value`` as a message: a message stays itself, a ``TonspurError`` becomes its
+        message, any other exception its text at once (the exception is not kept);
+        anything else shows ``str(value)`` at the moment it is shown."""
+        value = _without_exception(value)
         if isinstance(value, Message):
             return value
         message = cls("")
