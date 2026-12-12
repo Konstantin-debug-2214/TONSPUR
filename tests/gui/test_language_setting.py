@@ -154,6 +154,8 @@ def test_language_changes_at_once_and_completely(
         assert clip_id is not None
         window.select(clip_id)
         window.export_tab.tempo_dial.setTempo(0.8)
+        # Compared below with the texts after switching back: nothing may still load.
+        wait_until(lambda: window.waveform.waveform() is not None)
         assert qt_cancel() == "Abbrechen"
         german = visible_texts(window)
 
