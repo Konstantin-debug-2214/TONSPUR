@@ -96,7 +96,7 @@ def set_caption_color(window: QWidget, value: str) -> bool:
             ctypes.sizeof(colorref),
         )
     except (AttributeError, OSError):
-        logger.debug("Title bar colour not available", exc_info=True)
+        logger.debug("Title bar color not available", exc_info=True)
         return False
     return bool(result == 0)
 
@@ -725,8 +725,10 @@ class MainWindow(QMainWindow):
         if not count:
             return False
         question = ngettext(
-            "Warteschlange leeren? {count} Zeile wird entfernt, keine Datei wird gelöscht.",
-            "Warteschlange leeren? {count} Zeilen werden entfernt, keine Datei wird gelöscht.",
+            "Warteschlange leeren? {count} Zeile wird entfernt. Originale und fertige Dateien "
+            "bleiben erhalten.",
+            "Warteschlange leeren? {count} Zeilen werden entfernt. Originale und fertige Dateien "
+            "bleiben erhalten.",
             count,
         ).format(count=count)
         if self.session.is_converting():

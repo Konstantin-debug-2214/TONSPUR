@@ -218,7 +218,7 @@ msgstr "Tempo {tempo}×, pitch {pitch} semitones"
 
 #: src/tonspur/cli.py
 msgid "Abgebrochen, unfertige Dateien wurden gelöscht."
-msgstr "Cancelled, unfinished files were deleted."
+msgstr "Canceled, unfinished files were deleted."
 
 #: src/tonspur/cli.py
 msgid "Fertig: {files} konvertiert."
@@ -256,7 +256,7 @@ msgstr "[fingerprint]"
 
 #: src/tonspur/cli.py src/tonspur/core/errors.py
 msgid "Abgebrochen."
-msgstr "Cancelled."
+msgstr "Canceled."
 
 #: src/tonspur/core/convert.py
 msgid "{stem} – Ausschnitt {times}"
@@ -799,14 +799,14 @@ msgid "Entfernen"
 msgstr "Remove"
 
 #: src/tonspur/gui/window.py
-msgid "Warteschlange leeren? {count} Zeile wird entfernt, keine Datei wird gelöscht."
-msgid_plural "Warteschlange leeren? {count} Zeilen werden entfernt, keine Datei wird gelöscht."
-msgstr[0] "Clear the queue? {count} row will be removed, no file will be deleted."
-msgstr[1] "Clear the queue? {count} rows will be removed, no file will be deleted."
+msgid "Warteschlange leeren? {count} Zeile wird entfernt. Originale und fertige Dateien bleiben erhalten."
+msgid_plural "Warteschlange leeren? {count} Zeilen werden entfernt. Originale und fertige Dateien bleiben erhalten."
+msgstr[0] "Clear the queue? {count} row will be removed. Originals and finished files are kept."
+msgstr[1] "Clear the queue? {count} rows will be removed. Originals and finished files are kept."
 
 #: src/tonspur/gui/window.py
 msgid "Die laufende Konvertierung wird abgebrochen."
-msgstr "The running conversion will be cancelled."
+msgstr "The running conversion will be canceled."
 
 #: src/tonspur/gui/window.py
 msgid "Leeren"

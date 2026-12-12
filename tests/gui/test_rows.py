@@ -424,7 +424,10 @@ def test_clearing_the_queue_asks_and_keeps_every_file(
     answers.reply = False  # type: ignore[attr-defined]
     menu_texts(window, 2)
     trigger(window, "Warteschlange leeren")
-    question = "Warteschlange leeren? 4 Zeilen werden entfernt, keine Datei wird gelöscht."
+    question = (
+        "Warteschlange leeren? 4 Zeilen werden entfernt. "
+        "Originale und fertige Dateien bleiben erhalten."
+    )
     assert answers == [(question, "Leeren")]
     assert len(window.session.jobs()) == 4, "refused"
     assert window.selected_job() == third
@@ -464,7 +467,8 @@ def test_clearing_the_queue_cancels_a_running_conversion(
 
     assert answers == [
         (
-            "Warteschlange leeren? 2 Zeilen werden entfernt, keine Datei wird gelöscht. "
+            "Warteschlange leeren? 2 Zeilen werden entfernt. "
+            "Originale und fertige Dateien bleiben erhalten. "
             "Die laufende Konvertierung wird abgebrochen.",
             "Leeren",
         )
@@ -486,7 +490,11 @@ def test_one_row_is_named_in_the_singular(
     assert window.clear_queue() is False
 
     assert answers == [
-        ("Warteschlange leeren? 1 Zeile wird entfernt, keine Datei wird gelöscht.", "Leeren")
+        (
+            "Warteschlange leeren? 1 Zeile wird entfernt. "
+            "Originale und fertige Dateien bleiben erhalten.",
+            "Leeren",
+        )
     ]
     assert len(window.session.jobs()) == 1
 

@@ -238,7 +238,8 @@ Jede Zeile hat ein Menü; ein Rechtsklick wählt die Zeile nicht aus.
 - **Fertige entfernen:** entfernt alle fertigen Zeilen ohne Rückfrage. Ein fertiges
   Original bleibt stehen, solange einer seiner Ausschnitte noch nicht fertig ist.
 - **Warteschlange leeren:** entfernt alle Zeilen samt Ausschnitten, immer nach Rückfrage
-  („Warteschlange leeren? 4 Zeilen werden entfernt, keine Datei wird gelöscht.“, Knöpfe
+  („Warteschlange leeren? 4 Zeilen werden entfernt. Originale und fertige Dateien bleiben
+  erhalten.“, Knöpfe
   „Leeren“/„Abbrechen“). Läuft gerade eine Konvertierung, sagt die Rückfrage zusätzlich
   „Die laufende Konvertierung wird abgebrochen.“; sie wird wie beim Entfernen einer Zeile
   abgebrochen, halbfertige Dateien werden gelöscht. Danach ist keine Zeile gewählt.

@@ -101,7 +101,7 @@ def _unquote(token: str, where: str) -> str:
     return "".join(result)
 
 
-def parse_po(text: str, name: str = "catalogue") -> list[Entry]:
+def parse_po(text: str, name: str = "catalog") -> list[Entry]:
     """The entries of a ``.po`` file, the header (msgid "") included. Obsolete entries
     (``#~``) are left out."""
     entries: list[Entry] = []
@@ -203,7 +203,7 @@ def load_translations(language: str) -> gettext.NullTranslations:
     if language == SOURCE_LANGUAGE:
         return gettext.NullTranslations()
     if language not in available_languages():
-        raise ValueError(f"no catalogue for language {language!r}")
+        raise ValueError(f"no catalog for language {language!r}")
     return gettext.GNUTranslations(io.BytesIO(mo_bytes(read_catalogue(language))))
 
 

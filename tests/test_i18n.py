@@ -206,7 +206,7 @@ def test_broken_catalogue_names_the_line() -> None:
 
 
 def test_unknown_language_is_refused() -> None:
-    with pytest.raises(ValueError, match="no catalogue"):
+    with pytest.raises(ValueError, match="no catalog"):
         i18n.set_language("xx")
 
 
@@ -217,7 +217,7 @@ def test_texts_follow_the_language() -> None:
     assert ngettext("{count} FEHLER", "{count} FEHLER", 2).format(count=2) == "2 ERRORS"
     assert decimal(1.26, 2) == "1.26"
     assert decimal(-4.0, 1, sign=True) == "−4.0"
-    assert str(CancelledError()) == "Cancelled."
+    assert str(CancelledError()) == "Canceled."
 
     i18n.set_language("de")
     assert _("WARTESCHLANGE") == "WARTESCHLANGE"
@@ -261,7 +261,7 @@ def test_message_follows_the_language_it_is_shown_in() -> None:
     assert str(error) == "Abgebrochen."
     i18n.set_language("en")
     assert str(notice) == "Mono: vocals cannot be removed, Lied.wav converted without the effect."
-    assert str(error) == "Cancelled."
+    assert str(error) == "Canceled."
     assert f"{notice}" == str(notice)
 
 
@@ -278,7 +278,7 @@ def test_message_fields_follow_the_language_too() -> None:
     i18n.set_language("en")
 
     assert str(kept) == str(inner) == "Lied.wav has no audio track."
-    assert "Cancelled." in str(wrapped)
+    assert "Canceled." in str(wrapped)
     assert "0.50×" in str(number) and "2.00×" in str(number)
     i18n.set_language("de")
     assert str(kept) == "Lied.wav enthält keine Tonspur."

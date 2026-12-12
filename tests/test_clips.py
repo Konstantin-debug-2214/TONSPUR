@@ -98,7 +98,7 @@ def test_only_an_analysed_file_can_be_cut(
     with JobQueue(max_workers=1) as queue:
         (bad,) = queue.add([broken], ExportSettings(AudioFormat.MP3))
         assert queue.wait(timeout=30)
-        with pytest.raises(ValueError, match="analysed"):
+        with pytest.raises(ValueError, match="analyzed"):
             queue.add_clip(bad, ExportSettings(AudioFormat.MP3, start=1.0, clip=True))
 
         (good,) = queue.add([make_audio(duration=2.0)], ExportSettings(AudioFormat.MP3))

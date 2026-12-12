@@ -328,7 +328,7 @@ class JobQueue:
             if origin.parent is not None:
                 origin = self._jobs[origin.parent]
             if origin.info is None or origin.info.audio is None:
-                raise ValueError("only an analysed file with audio can be cut")
+                raise ValueError("only an analyzed file with audio can be cut")
             job = _Job(
                 id=self._next_id,
                 source=origin.source,
