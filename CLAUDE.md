@@ -422,7 +422,11 @@ Inno Setup. Alles dafür liegt in `packaging/`; `build/` und `dist/` sind gitign
   nach `%LOCALAPPDATA%\Programs\Tonspur`, Startmenü-Eintrag, als Optionen
   (standardmäßig aus) Desktop-Verknüpfung und PATH-Eintrag für `tonspur`. Der
   Uninstaller nimmt den PATH-Eintrag wieder heraus; die Benutzereinstellungen
-  (`QSettings`, `HKCU\Software\Tonspur`) bleiben. Die `AppId` nie ändern.
+  (`QSettings`, `HKCU\Software\Tonspur`) bleiben, auch bei einem Update. Die `AppId` nie
+  ändern. Setup und Uninstaller sprechen Englisch (erster Eintrag unter `[Languages]`)
+  oder Deutsch, je nach Windows-Sprache, ohne Auswahldialog (`ShowLanguageDialog=no`,
+  `UsePreviousLanguage=no`); eigene Texte stehen unter `[CustomMessages]` in beiden
+  Sprachen.
   `/DFast` baut zum Ausprobieren in Sekunden, aber fast doppelt so groß.
 - **Lizenzen:** `packaging/licenses/` landet als `licenses/` im Installationsordner,
   dazu `LICENSE` als `Tonspur-LICENSE.txt`. Kommt eine mitgelieferte Bibliothek dazu,

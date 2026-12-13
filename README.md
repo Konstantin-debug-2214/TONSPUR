@@ -17,7 +17,7 @@ and FLAC and extracts the audio from videos, entirely on your own computer.
   file are possible.
 - **Normalize** loudness to −14 LUFS (EBU R128) without touching the dynamics.
 - **Tape-style tempo** from 0.50× to 2.00×; pitch changes along with it.
-- **Remove vocals** by centre-channel cancellation (stereo files only).
+- **Remove vocals** by center-channel cancellation (stereo files only).
 - **Tags and cover art** are carried over from the source and can be edited. An optional
   online search (off by default) looks them up at MusicBrainz and the Cover Art Archive,
   and at AcoustID with your own API key.
@@ -25,6 +25,9 @@ and FLAC and extracts the audio from videos, entirely on your own computer.
 - **Command line:** `tonspur` offers every processing function: converting, trimming,
   tempo, vocal removal, normalization, tags, cover art and the online search. Preview,
   playback and managing the queue are only in the interface.
+- **English and German:** switch the language of the interface with the gear ⚙ in the
+  top right corner, without a restart. By default Tonspur follows the language of
+  Windows; the environment variable `TONSPUR_LANG` (`en` or `de`) overrides both.
 - **Private by default:** all processing happens on your computer, and nothing goes
   online unless you switch the online search on.
 
@@ -34,7 +37,8 @@ and FLAC and extracts the audio from videos, entirely on your own computer.
 - Tonspur works fully offline: converting, trimming, previewing and editing tags never
   need a connection.
 - The online search is optional and **off by default**. You switch it on with
-  **ONLINE-SUCHE** in the footer of the window; the setting is remembered.
+  **ONLINE SEARCH** in the footer of the window (**ONLINE-SUCHE** in the German
+  interface); the setting is remembered.
 - Switched on, it sends only artist and title to MusicBrainz, or the file name without
   its folder when the file has no title tag, and asks the Cover Art Archive for the
   cover of the match (the archive serves its images from archive.org, the Internet
@@ -49,15 +53,16 @@ and FLAC and extracts the audio from videos, entirely on your own computer.
 
 ## Download
 
-Get `Tonspur-1.0.0-Setup.exe` from the
+Get `Tonspur-1.1.0-Setup.exe` from the
 [Releases page](https://github.com/Konstantin-debug-2214/TONSPUR/releases). It installs
 for your user account only and needs no administrator rights. A desktop shortcut and a
 PATH entry for the command line are optional (both off by default). ffmpeg, ffprobe and
-fpcalc are included.
+fpcalc are included. The installer speaks English or German, depending on the language
+of Windows.
 
 The installer is not code-signed, so Windows SmartScreen may warn you on first launch.
 Choose **More info → Run anyway** to continue. The SHA-256 checksum is listed in the
-[release notes](docs/release-notes-1.0.0.md).
+[release notes](docs/release-notes-1.1.0.md).
 
 ## How TONSPUR Was Built
 
@@ -76,7 +81,7 @@ From an empty repository to an installable version 1.0.0 took about four days. T
 All logic lives in `core`: plain Python that drives ffmpeg, with no Qt at all. The command
 line and the PySide6 interface are two thin layers on top of it, so every processing
 function is scriptable too. A lint rule keeps Qt out of `core` and the CLI. Long operations
-run in worker threads, report progress through callbacks and can be cancelled at any time.
+run in worker threads, report progress through callbacks and can be canceled at any time.
 
 ```mermaid
 flowchart LR
@@ -94,7 +99,6 @@ The rules behind this are in [`CLAUDE.md`](CLAUDE.md), the visual design in
 
 TONSPUR is actively developed. These are directions I'm exploring – in no particular order and without dates:
 
-- English interface
 - macOS version
 - Sound tools such as an equalizer
 - Exporting albums and playlists
@@ -139,8 +143,10 @@ failure. The version number lives only in `pyproject.toml`.
 
 ## Command line
 
-The command line speaks German, like the interface. Converted files go next to the
-source unless you name a folder, and their paths are printed one per line.
+The command line speaks English or German. It follows `TONSPUR_LANG`, otherwise the
+language of Windows; the language setting of the interface does not apply to it.
+Converted files go next to the source unless you name a folder, and their paths are
+printed one per line.
 
 ```powershell
 # Convert an audio file to MP3 with 192 kbit/s
@@ -152,7 +158,8 @@ tonspur convert "Konzert.mp4" --format m4a
 # Convert every media file in a folder to FLAC, normalized, into another folder
 tonspur convert "D:\Musik\Neu" --format flac --normalize --out "D:\Musik\FLAC"
 
-# Cut a clip from 0:41 to 3:28; it is named "Lied – Ausschnitt 00.41–03.28.mp3"
+# Cut a clip from 0:41 to 3:28; it is named "Lied – Clip 00.41–03.28.mp3"
+# ("Lied – Ausschnitt 00.41–03.28.mp3" in German)
 tonspur convert "Lied.wav" --format mp3 --start 0:41 --end 3:28 --clip
 
 # Slower and lower like a tape, without vocals
@@ -185,6 +192,12 @@ Tonspur ist eine Desktop-App für Windows 11, die Audiodateien zwischen MP3, M4A
 WAV und FLAC umwandelt und den Ton aus Videos extrahiert, mit Vorschau, Schnitt,
 Normalisierung, Tempo-Effekt, Gesangsentfernung sowie Tags und Cover.
 
+**Sprache:** Die Oberfläche gibt es auf Deutsch und Englisch, umschaltbar über das Zahnrad
+⚙ oben rechts, ohne Neustart. Standard ist die Sprache von Windows; die Umgebungsvariable
+`TONSPUR_LANG` (`de` oder `en`) hat Vorrang. Die Kommandozeile folgt `TONSPUR_LANG` bzw.
+der Sprache von Windows, nicht der Einstellung der Oberfläche. Der Installer spricht
+Deutsch oder Englisch, je nach Sprache von Windows.
+
 **Datenschutz:** Alle Audio-Verarbeitung läuft lokal, Dateien werden nie hochgeladen, und
 Tonspur funktioniert vollständig offline. Die Online-Suche nach Tags und Covern ist
 optional und standardmäßig ausgeschaltet; eingeschaltet wird sie mit dem Schalter
@@ -201,7 +214,7 @@ Tempo, Gesangsentfernung, Normalisierung, Tags, Cover, Online-Suche); Vorschau,
 Wiedergabe und Warteschlangenverwaltung gibt es nur in der Oberfläche. Den Installer gibt
 es auf der
 [Releases-Seite](https://github.com/Konstantin-debug-2214/TONSPUR/releases), er braucht
-keine Administratorrechte. Oberfläche und Kommandozeile sind auf Deutsch, der
-Projektbericht steht in [`docs/projektbericht.md`](docs/projektbericht.md).
+keine Administratorrechte. Der Projektbericht steht in
+[`docs/projektbericht.md`](docs/projektbericht.md).
 
-Tonspur wird aktiv weiterentwickelt. Geplant sind unter anderem eine englische Oberfläche, eine macOS-Version, Klangwerkzeuge wie ein Equalizer, Album- und Playlist-Export sowie eine dunkle Edition – ohne feste Reihenfolge und ohne Termine. Tonspur entsteht in der Freizeit und wird von einer Person betreut. Antworten auf Issues und neue Versionen können daher etwas dauern – danke für die Geduld.
+Tonspur wird aktiv weiterentwickelt. Geplant sind unter anderem eine macOS-Version, Klangwerkzeuge wie ein Equalizer, Album- und Playlist-Export sowie eine dunkle Edition – ohne feste Reihenfolge und ohne Termine. Tonspur entsteht in der Freizeit und wird von einer Person betreut. Antworten auf Issues und neue Versionen können daher etwas dauern – danke für die Geduld.

@@ -14,7 +14,7 @@ body:
     attributes:
       label: Tonspur version
       description: Click the **i** button in the top right corner of the window, or run `tonspur --version`.
-      placeholder: "1.0.0"
+      placeholder: "1.1.0"
     validations:
       required: true
   - type: input

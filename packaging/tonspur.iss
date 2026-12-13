@@ -1,12 +1,12 @@
 ; Installer of Tonspur (Inno Setup 6). Built by build.ps1:
 ;
-;     ISCC /DAppVersion=1.0.0 packaging\tonspur.iss
+;     ISCC /DAppVersion=1.1.0 packaging\tonspur.iss
 ;
 ; Packs dist\Tonspur (the PyInstaller build) into dist\Tonspur-<version>-Setup.exe.
 ; Installs for the current user only, without administrator rights.
 
 #ifndef AppVersion
-  #error AppVersion is missing: ISCC /DAppVersion=1.0.0 packaging\tonspur.iss
+  #error AppVersion is missing: ISCC /DAppVersion=1.1.0 packaging\tonspur.iss
 #endif
 
 #define AppName "Tonspur"
@@ -47,18 +47,33 @@ LZMAUseSeparateProcess=yes
 #endif
 ; The PATH option changes the environment of the user.
 ChangesEnvironment=yes
+; Setup and uninstaller speak the language of Windows: German on a German Windows,
+; English everywhere else (the first entry of [Languages]), like the app itself. No
+; dialog asks for it, and an update does not keep the language of the version it
+; replaces (1.0.0 only knew German). /LANG=english or /LANG=german forces one.
+ShowLanguageDialog=no
+UsePreviousLanguage=no
 
 [Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "german"; MessagesFile: "compiler:Languages\German.isl"
 
+[CustomMessages]
+english.DesktopIcon=Create a desktop shortcut
+german.DesktopIcon=Desktop-Verknüpfung erstellen
+english.AddToPath=Add the command line “tonspur” to PATH
+german.AddToPath=Kommandozeile „tonspur“ zum PATH hinzufügen
+english.Launch=Start {#AppName}
+german.Launch={#AppName} starten
+
 [Tasks]
-Name: "desktopicon"; Description: "Desktop-Verknüpfung erstellen"; Flags: unchecked
-Name: "addtopath"; Description: "Kommandozeile „tonspur“ zum PATH hinzufügen"; Flags: unchecked
+Name: "desktopicon"; Description: "{cm:DesktopIcon}"; Flags: unchecked
+Name: "addtopath"; Description: "{cm:AddToPath}"; Flags: unchecked
 
 [Files]
 Source: "..\dist\Tonspur\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion
-; The licence of Tonspur itself (GPL-3.0-or-later), the LICENSE file of the repository.
+; The license of Tonspur itself (GPL-3.0-or-later), the LICENSE file of the repository.
 Source: "..\LICENSE"; DestDir: "{app}\licenses"; DestName: "Tonspur-LICENSE.txt"; Flags: ignoreversion
 
 [Icons]
@@ -66,7 +81,7 @@ Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#GuiExe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#GuiExe}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#GuiExe}"; Description: "{#AppName} starten"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#GuiExe}"; Description: "{cm:Launch}"; Flags: nowait postinstall skipifsilent
 
 ; Nothing here touches the settings of the user (QSettings, registry key
 ; HKCU\Software\Tonspur): they survive updates and the uninstaller.
