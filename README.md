@@ -60,7 +60,7 @@ PATH entry for the command line are optional (both off by default). ffmpeg, ffpr
 fpcalc are included. The installer speaks English or German, depending on the language
 of Windows.
 
-The installer is not code-signed, so Windows SmartScreen may warn you on first launch.
+The installer is not code-signed yet, so Windows SmartScreen may warn you on first launch.
 Choose **More info → Run anyway** to continue. The SHA-256 checksum is listed in the
 [release notes](docs/release-notes-1.1.0.md).
 
