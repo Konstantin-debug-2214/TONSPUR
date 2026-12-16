@@ -22,12 +22,12 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
 import httpx
 
+from tonspur.core.about import app_version
 from tonspur.core.cover import MAX_COVER_BYTES, Cover, sniff_mime
 from tonspur.core.errors import (
     CancelledError,
@@ -112,7 +112,7 @@ _MBID_PATTERN = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 
 
 def user_agent() -> str:
-    return f"Tonspur/{version('tonspur')} ( {REPO_URL} )"
+    return f"Tonspur/{app_version()} ( {REPO_URL} )"
 
 
 def host_allowed(url: httpx.URL) -> bool:

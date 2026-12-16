@@ -70,6 +70,7 @@ src/tonspur/
 | `metadata.py` | Tags lesen und schreiben mit mutagen |
 | `cover.py` | Cover lesen und einbetten |
 | `lookup.py` | MusicBrainz, AcoustID, Cover Art Archive |
+| `about.py` | `app_version()`: die Version zur Laufzeit aus den Paket-Metadaten |
 | `i18n.py` | Übersetzungen mit gettext: Kataloge `tonspur/locale/<sprache>.po` (im Speicher übersetzt), Markierungen `_`, `ngettext`, `pgettext`, `N_`, `Message` (erst beim Anzeigen übersetzt), Wahl der Sprache, `decimal`/`Number` |
 
 ### GUI-Module
@@ -240,8 +241,10 @@ src/tonspur/
   httpx, ohne pyacoustid.
 - **Parallelität:** mehrere ffmpeg-Prozesse gleichzeitig über `concurrent.futures`;
   Anzahl konfigurierbar, Standardwert orientiert sich an `os.cpu_count()`.
-- **Version:** einzige Quelle ist `pyproject.toml`. Die GUI liest sie über
-  `importlib.metadata.version("tonspur")` für den Info-Knopf.
+- **Version:** einzige Quelle ist `pyproject.toml`. Zur Laufzeit liest jede Stelle sie
+  über `tonspur.core.about.app_version()` (Paket-Metadaten, `importlib.metadata`):
+  Info-Knopf, `tonspur --version`, `tonspur-gui --version` (gibt die Version aus, ohne
+  Fenster) und User-Agent der Online-Suche.
 
 ## Konventionen
 
@@ -399,7 +402,7 @@ sie zuerst und beachtet `vendor/` nicht mehr.
 
 `powershell -ExecutionPolicy Bypass -File build.ps1` baut `dist/Tonspur-<Version>-Setup.exe`
 und bricht beim ersten Fehler ab: `uv sync`, ruff, mypy, pytest, PyInstaller, Smoke-Test,
-Inno Setup. Alles dafür liegt in `packaging/`; `build/` und `dist/` sind gitignored.
+Inno Setup, Update-Test. Alles dafür liegt in `packaging/`; `build/` und `dist/` sind gitignored.
 
 - **Version:** steht nur in `pyproject.toml`. Die Spec liest sie für die Versionsinfo
   beider exe, `build.ps1` reicht sie als `/DAppVersion` an Inno Setup weiter.
@@ -415,9 +418,12 @@ Inno Setup. Alles dafür liegt in `packaging/`; `build/` und `dist/` sind gitign
   (`uv run python -m tonspur.gui.icon packaging/tonspur.ico docs/icon.png`); ein Test
   prüft, dass sie zum gezeichneten Icon passen.
 - **Smoke-Test** (`packaging/smoke_test.py`, nur Standardbibliothek): prüft im gebauten
-  Ordner Dateien und Versionsinfo, konvertiert mit `tonspur.exe` bei leerem PATH und
+  Ordner Dateien, die Versionsinfo beider exe und die Version, die beide zur Laufzeit
+  lesen (`--version`, genau eine `tonspur-<Version>.dist-info`), konvertiert mit `tonspur.exe` bei leerem PATH und
   sieht dabei nach, dass die ffmpeg-Prozesse aus dem Bundle stammen und kein
-  Konsolenfenster aufgeht, und startet und schließt `tonspur-gui.exe`.
+  Konsolenfenster aufgeht, und startet und schließt `tonspur-gui.exe`. Er läuft auch
+  gegen eine Installation, etwa nach einem Update:
+  `uv run python packaging/smoke_test.py "$env:LOCALAPPDATA/Programs/Tonspur"`.
 - **Installer** (`packaging/tonspur.iss`, Inno Setup 6): pro Benutzer ohne Admin-Rechte
   nach `%LOCALAPPDATA%\Programs\Tonspur`, Startmenü-Eintrag, als Optionen
   (standardmäßig aus) Desktop-Verknüpfung und PATH-Eintrag für `tonspur`. Der
@@ -426,8 +432,19 @@ Inno Setup. Alles dafür liegt in `packaging/`; `build/` und `dist/` sind gitign
   ändern. Setup und Uninstaller sprechen Englisch (erster Eintrag unter `[Languages]`)
   oder Deutsch, je nach Windows-Sprache, ohne Auswahldialog (`ShowLanguageDialog=no`,
   `UsePreviousLanguage=no`); eigene Texte stehen unter `[CustomMessages]` in beiden
-  Sprachen.
+  Sprachen. Ein Update löscht vorher `_internal` und `licenses` der alten Version
+  (`[InstallDelete]`, nur wenn `IsTonspurFolder`): Inno Setup überschreibt sonst nur, was
+  die neue Version mitbringt, und eine übrig gebliebene `tonspur-1.0.0.dist-info` ließ
+  1.1.0 zur Laufzeit „1.0.0“ melden. `IsTonspurFolder` entscheidet einmal, bevor etwas
+  gelöscht wird. Die Registry fasst das Skript nicht an.
   `/DFast` baut zum Ausprobieren in Sekunden, aber fast doppelt so groß.
+- **Update-Test** (`packaging/update_test.py`, nur Standardbibliothek, nach Inno Setup):
+  baut die Testvariante des Installers (`/DUpdateTest`: andere `AppId`, kein
+  Uninstaller, keine Verknüpfungen, berührt also keine echte Installation) und
+  installiert sie still in einen Ordner mit einer älteren Tonspur samt
+  `tonspur-1.0.0.dist-info` und einer veralteten Datei. Danach darf nichts Altes übrig
+  sein und beide exe melden die Version aus `pyproject.toml` (Prüfungen des Smoke-Tests).
+  Ein fremder Ordner behält sein `_internal`, `HKCU\Software\Tonspur` bleibt gleich.
 - **Lizenzen:** `packaging/licenses/` landet als `licenses/` im Installationsordner,
   dazu `LICENSE` als `Tonspur-LICENSE.txt`. Kommt eine mitgelieferte Bibliothek dazu,
   ihren Lizenztext und einen Eintrag in `LIESMICH.txt` ergänzen.

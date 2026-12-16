@@ -23,7 +23,7 @@ from tonspur.core.formats import AudioFormat
 from tonspur.core.jobs import ExportSettings, JobSnapshot, JobState, QueuePhase, QueueStatus
 from tonspur.core.lookup import UNAVAILABLE_NOTICE
 from tonspur.core.metadata import Tags, read_tags
-from tonspur.gui import theme
+from tonspur.gui import app, theme
 from tonspur.gui.export_tab import LOSSLESS_HINT, ORIGINAL_TEMPO_NOTE
 from tonspur.gui.metadata_tab import STATUS_TEXTS, WAV_HINT
 from tonspur.gui.session import ExportOptions, LookupState, Session
@@ -136,6 +136,27 @@ def test_additional_width_goes_to_the_right_column(window: MainWindow, qapp: QAp
     assert window.waveform.width() == before + 300
     assert window.waveform.height() == 136
     assert layout_problems(window) == []
+
+
+def test_gui_version_flag_prints_the_version_of_the_info_field(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def no_window(*args: object) -> None:
+        raise AssertionError("--version must not open a window")
+
+    monkeypatch.setattr(sys, "argv", ["tonspur-gui", "--version"])
+    monkeypatch.setattr(app, "MainWindow", no_window)
+
+    assert app.main() == 0
+    assert capsys.readouterr().out == f"tonspur-gui {version('tonspur')}\n"
+
+
+def test_gui_version_flag_without_stdout_shows_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Started without a console and without redirection, a windowed program has no stdout.
+    monkeypatch.setattr(sys, "argv", ["tonspur-gui", "--version"])
+    monkeypatch.setattr(sys, "stdout", None)
+
+    assert app.main() == 0
 
 
 def test_info_button_shows_model_and_version(window: MainWindow) -> None:

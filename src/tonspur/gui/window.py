@@ -5,7 +5,6 @@ import ctypes
 import logging
 import sys
 from collections.abc import Callable
-from importlib.metadata import version
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QSettings, Qt, Signal
@@ -37,6 +36,7 @@ from PySide6.QtWidgets import (
 )
 
 from tonspur.core import i18n
+from tonspur.core.about import app_version
 from tonspur.core.errors import TonspurError
 from tonspur.core.formats import INPUT_EXTENSIONS, AudioFormat
 from tonspur.core.i18n import N_, _, ngettext
@@ -173,7 +173,7 @@ class InfoPopup(QFrame):
         self.hide()
 
     def retranslate(self) -> None:
-        self.version.setText(_("Version {version}").format(version=version("tonspur")))
+        self.version.setText(_("Version {version}").format(version=app_version()))
 
 
 class SettingsPopup(QFrame):

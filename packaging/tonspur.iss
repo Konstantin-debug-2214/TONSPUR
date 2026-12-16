@@ -4,6 +4,10 @@
 ;
 ; Packs dist\Tonspur (the PyInstaller build) into dist\Tonspur-<version>-Setup.exe.
 ; Installs for the current user only, without administrator rights.
+;
+; /DUpdateTest builds build\update-test\Tonspur-UpdateTest.exe for
+; packaging\update_test.py: the same installer under another AppId, without uninstaller
+; and without shortcuts, so that trying it out never touches a real installation.
 
 #ifndef AppVersion
   #error AppVersion is missing: ISCC /DAppVersion=1.1.0 packaging\tonspur.iss
@@ -13,8 +17,13 @@
 #define GuiExe "tonspur-gui.exe"
 
 [Setup]
+#ifndef UpdateTest
 ; Identifies Tonspur for updates and the uninstaller; never change it.
 AppId={{3231F48A-7E1B-4B5B-B8FA-FCFC3142EF5B}
+#else
+AppId={{9C4D2E71-5A3B-4F08-9E6D-2B7A1C5F8E30}
+Uninstallable=no
+#endif
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
@@ -32,8 +41,13 @@ SetupIconFile=tonspur.ico
 UninstallDisplayIcon={app}\{#GuiExe}
 UninstallDisplayName={#AppName}
 WizardStyle=modern
+#ifndef UpdateTest
 OutputDir=..\dist
 OutputBaseFilename=Tonspur-{#AppVersion}-Setup
+#else
+OutputDir=..\build\update-test
+OutputBaseFilename=Tonspur-UpdateTest
+#endif
 ; ffmpeg.exe and ffprobe.exe are largely the same code: with a dictionary that spans
 ; both, the second one costs next to nothing.
 #ifdef Fast
@@ -70,15 +84,25 @@ german.Launch={#AppName} starten
 Name: "desktopicon"; Description: "{cm:DesktopIcon}"; Flags: unchecked
 Name: "addtopath"; Description: "{cm:AddToPath}"; Flags: unchecked
 
+[InstallDelete]
+; An update only overwrites the files the new version brings; files of the old version
+; that are gone would stay. A left-over tonspur-1.0.0.dist-info made 1.1.0 report
+; "1.0.0" (importlib.metadata takes the first match). So the bundle and the licenses of
+; the old version go first, but only in a folder that holds a Tonspur installation.
+Type: filesandordirs; Name: "{app}\_internal"; Check: IsTonspurFolder
+Type: filesandordirs; Name: "{app}\licenses"; Check: IsTonspurFolder
+
 [Files]
 Source: "..\dist\Tonspur\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion
 ; The license of Tonspur itself (GPL-3.0-or-later), the LICENSE file of the repository.
 Source: "..\LICENSE"; DestDir: "{app}\licenses"; DestName: "Tonspur-LICENSE.txt"; Flags: ignoreversion
 
+#ifndef UpdateTest
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#GuiExe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#GuiExe}"; Tasks: desktopicon
+#endif
 
 [Run]
 Filename: "{app}\{#GuiExe}"; Description: "{cm:Launch}"; Flags: nowait postinstall skipifsilent
@@ -89,6 +113,24 @@ Filename: "{app}\{#GuiExe}"; Description: "{cm:Launch}"; Flags: nowait postinsta
 [Code]
 const
   EnvironmentKey = 'Environment';
+
+var
+  TonspurFolderKnown, TonspurFolder: Boolean;
+
+{ True if the target folder holds an installation of Tonspur: its program and its own
+  package inside _internal. Guards [InstallDelete] against a folder chosen by hand
+  that belongs to something else. Decided once, before the first entry deletes
+  anything: after _internal is gone, the folder would no longer look like Tonspur. }
+function IsTonspurFolder: Boolean;
+begin
+  if not TonspurFolderKnown then
+  begin
+    TonspurFolder := FileExists(ExpandConstant('{app}\{#GuiExe}'))
+      and DirExists(ExpandConstant('{app}\_internal\tonspur'));
+    TonspurFolderKnown := True;
+  end;
+  Result := TonspurFolder;
+end;
 
 { Path without the entries that name Dir. Everything else stays character for
   character, so a PATH that never held Dir comes back unchanged. }

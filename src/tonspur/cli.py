@@ -6,10 +6,10 @@ import io
 import logging
 import sys
 from collections.abc import Sequence
-from importlib.metadata import version
 from pathlib import Path
 
 from tonspur.core import i18n
+from tonspur.core.about import app_version
 from tonspur.core.convert import TEMPO_MAX, TEMPO_MIN, semitones
 from tonspur.core.errors import TonspurError
 from tonspur.core.formats import DEFAULT_QUALITY, FORMATS, QUALITY_LEVELS, AudioFormat
@@ -41,7 +41,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--version",
         action="version",
-        version=f"%(prog)s {version('tonspur')}",
+        version=f"%(prog)s {app_version()}",
         help=_("Versionsnummer anzeigen und beenden"),
     )
     commands = parser.add_subparsers(dest="command", metavar=_("BEFEHL"))

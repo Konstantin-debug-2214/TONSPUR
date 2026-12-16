@@ -4,6 +4,7 @@ import logging
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs
@@ -269,7 +270,7 @@ def test_user_agent_names_version_and_contact(net: FakeNet) -> None:
     net.service().search(Path("egal.mp3"), SOURCE_TAGS)
 
     agent = net.requests[0].headers["User-Agent"]
-    assert agent == f"Tonspur/{cli.version('tonspur')} ( {lookup.REPO_URL} )"
+    assert agent == f"Tonspur/{version('tonspur')} ( {lookup.REPO_URL} )"
     assert lookup.REPO_URL.startswith("https://github.com/")
 
 

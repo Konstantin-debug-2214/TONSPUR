@@ -23,13 +23,13 @@ Die Online-Suche ist optional und **standardmäßig ausgeschaltet**; eingeschalt
 
 `Tonspur-1.1.0-Setup.exe` herunterladen und ausführen. Die Installation gilt nur für das eigene Benutzerkonto und braucht keine Administratorrechte. Desktop-Verknüpfung und der PATH-Eintrag für die Kommandozeile sind Optionen im Installer (standardmäßig aus). ffmpeg, ffprobe und fpcalc sind enthalten.
 
-Eine installierte Version 1.0.0 wird ersetzt; die Einstellungen (Export-Einstellungen, Zielordner, Online-Suche) bleiben erhalten.
+Eine installierte Version 1.0.0 wird ersetzt: Ihre Programmdateien werden vorher entfernt, die Einstellungen (Export-Einstellungen, Zielordner, Online-Suche) bleiben erhalten.
 
 Der Installer ist nicht signiert; Windows SmartScreen kann deshalb beim ersten Start warnen.
 
-`Tonspur-1.1.0-Setup.exe`: 71 MB (74 488 290 Bytes)
+`Tonspur-1.1.0-Setup.exe`: 71 MB (74 481 287 Bytes)
 
-SHA-256 der Setup-Datei: `4a1bcccc5325c75557586974051e527e12aac056641a0536e3ac0f2280037f29`
+SHA-256 der Setup-Datei: `24bceccbf367cb87fc3fa9e40644820a2e417cf72d0041a3c66d3cd5c14ffc23`
 
 ## Lizenz
 

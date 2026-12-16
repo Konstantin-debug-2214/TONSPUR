@@ -3,11 +3,16 @@
     uv run python packaging/smoke_test.py [dist/Tonspur]
 
 It checks what only shows in the bundle: the files are there, both programs carry the
-version of pyproject.toml, tonspur.exe converts a file with the bundled binaries
+version of pyproject.toml in their version resource and read it at runtime (--version,
+the same source as the info field), tonspur.exe converts a file with the bundled binaries
 (PATH holds only Windows itself; the ffmpeg processes are looked at while they run),
 no console window opens while it does so, and tonspur-gui.exe starts, shows its
 window and closes without an error. Windows only; uses nothing but the standard library.
 The window of the GUI appears on the screen for a moment.
+
+Also for an installed copy, e.g. after an update over an older version:
+
+    uv run python packaging/smoke_test.py "$env:LOCALAPPDATA/Programs/Tonspur"
 """
 
 import ctypes
@@ -174,17 +179,34 @@ def check_files(bundle: Path) -> None:
 
 
 def check_versions(bundle: Path, version: str) -> None:
+    """The version resource of both programs (written by the spec from pyproject.toml)
+    and the version each program reads itself at runtime from the package metadata, the
+    one the info field and --version show (tonspur.core.about.app_version)."""
     for name in ("tonspur-gui.exe", "tonspur.exe"):
         found = file_version(bundle / name)
         check(found == f"{version}.0", f"{name} has version {found}, not {version}")
-    shown = subprocess.run(
-        [bundle / "tonspur.exe", "--version"],
-        capture_output=True,
-        text=True,
-        env=plain_environment(),
-        check=False,
+    for name, program in (("tonspur-gui.exe", "tonspur-gui"), ("tonspur.exe", "tonspur")):
+        shown = subprocess.run(
+            [bundle / name, "--version"],
+            capture_output=True,
+            text=True,
+            env=plain_environment(),
+            timeout=60,
+            check=False,
+        )
+        said = shown.stdout.strip()
+        check(
+            shown.returncode == 0 and said == f"{program} {version}",
+            f"{name} --version says {said!r} (exit code {shown.returncode}), "
+            f"not {program} {version}",
+        )
+    # The usual reason for a wrong version at runtime: a second tonspur-*.dist-info, left
+    # behind by an update that did not clear _internal; the first in the folder wins.
+    metadata = sorted(path.name for path in (bundle / "_internal").glob("tonspur-*.dist-info"))
+    check(
+        metadata == [f"tonspur-{version}.dist-info"],
+        f"package metadata {metadata}, not exactly tonspur-{version}.dist-info",
     )
-    check(shown.returncode == 0 and version in shown.stdout, f"--version says {shown.stdout!r}")
 
 
 def check_conversion(bundle: Path, folder: Path) -> None:

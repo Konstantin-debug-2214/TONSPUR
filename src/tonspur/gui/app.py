@@ -6,6 +6,7 @@ import sys
 from PySide6.QtWidgets import QApplication
 
 from tonspur.core import i18n
+from tonspur.core.about import app_version
 from tonspur.gui import settings, theme
 from tonspur.gui.icon import app_icon
 from tonspur.gui.language import install_qt_translations
@@ -30,6 +31,13 @@ def prepare(app: QApplication) -> None:
 
 
 def main() -> int:
+    if sys.argv[1:] == ["--version"]:
+        # For scripts and packaging/smoke_test.py: the version the info field shows, on
+        # stdout, without a window. Started without a console and without redirection
+        # there is no stdout (sys.stdout is None), and nothing is shown.
+        if sys.stdout is not None:
+            print(f"tonspur-gui {app_version()}")
+        return 0
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s: %(message)s")
     user_settings = settings.user_settings()
     # TONSPUR_LANG, else the language chosen in the settings, else that of Windows.

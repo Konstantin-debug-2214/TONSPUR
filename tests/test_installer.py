@@ -53,8 +53,28 @@ def test_no_text_for_the_user_bypasses_the_custom_messages() -> None:
 
 def test_an_update_keeps_the_settings_of_the_user() -> None:
     # Same AppId as 1.0.0: the update replaces the installation instead of adding one.
-    assert setup_value("AppId") == "{{3231F48A-7E1B-4B5B-B8FA-FCFC3142EF5B}"
+    # The second one is that of the test build (/DUpdateTest, packaging/update_test.py).
+    real, test = [line for line in section("Setup") if line.startswith("AppId=")]
+    assert real == "AppId={{3231F48A-7E1B-4B5B-B8FA-FCFC3142EF5B}"
+    assert test != real
+    lines = SCRIPT.splitlines()
+    assert lines[lines.index(real) - 2] == "#ifndef UpdateTest"
     # The settings live in HKCU\Software\Tonspur (QSettings); nothing deletes them.
-    for name in ("Registry", "InstallDelete", "UninstallDelete"):
+    for name in ("Registry", "UninstallDelete"):
         assert f"[{name}]" not in SCRIPT
     assert "RegDelete" not in SCRIPT
+
+
+def test_an_update_leaves_nothing_of_the_old_bundle() -> None:
+    # Otherwise tonspur-1.0.0.dist-info stays next to the new one, and the program
+    # reports the old version at runtime.
+    entries = section("InstallDelete")
+
+    assert entries == [
+        f'Type: filesandordirs; Name: "{{app}}\\{folder}"; Check: IsTonspurFolder'
+        for folder in ("_internal", "licenses")
+    ]
+    # Only in a folder that really holds Tonspur, never in one chosen by hand for
+    # something else.
+    assert "function IsTonspurFolder: Boolean;" in SCRIPT
+    assert "{app}\\_internal\\tonspur" in SCRIPT

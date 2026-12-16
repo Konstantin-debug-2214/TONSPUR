@@ -10,6 +10,7 @@
       3. PyInstaller                  dist\Tonspur (packaging\tonspur.spec)
       4. packaging\smoke_test.py      the built programs work
       5. Inno Setup                   dist\Tonspur-<version>-Setup.exe (packaging\tonspur.iss)
+      6. packaging\update_test.py     an update over an older installation leaves nothing old
 
     Needs uv, the binaries in vendor\ (ffmpeg.exe, ffprobe.exe, fpcalc.exe) and
     Inno Setup 6 (ISCC.exe in PATH or in its usual folders). The version comes from
@@ -82,6 +83,7 @@ foreach ($old in @("build", "dist\Tonspur")) {
 Invoke-Step "PyInstaller" { uv run pyinstaller packaging\tonspur.spec --noconfirm --log-level WARN }
 Invoke-Step "Smoke test" { uv run python packaging\smoke_test.py dist\Tonspur }
 Invoke-Step "Inno Setup" { & $iscc "/DAppVersion=$version" /Q packaging\tonspur.iss }
+Invoke-Step "Update test" { uv run python packaging\update_test.py $iscc }
 
 $setup = Get-Item "dist\Tonspur-$version-Setup.exe"
 $megabytes = [math]::Round($setup.Length / 1MB, 1)
