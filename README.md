@@ -82,7 +82,8 @@ You can check the download yourself before you install:
 - The source code is open: you can read it in this repository and build the installer
   yourself (see [Development](#development)).
 
-If the checksum matches, the SmartScreen window lets you start the installer with
+A matching checksum confirms that your file is exactly the one published here. If the
+checksum matches, the SmartScreen window lets you start the installer with
 **More info → Run anyway**. If it does not match, do not run the file.
 
 Code signing through the SignPath Foundation is planned; the application for it is
@@ -265,6 +266,7 @@ Vor der Installation lässt sich der Download selbst prüfen:
 - Der Quellcode ist offen: Er lässt sich in diesem Repository lesen, und der Installer
   lässt sich selbst bauen (siehe [Development](#development)).
 
+Eine passende Prüfsumme bestätigt, dass die Datei genau die hier veröffentlichte ist.
 Stimmt die Prüfsumme, lässt sich der Installer im SmartScreen-Fenster über **Weitere
 Informationen → Trotzdem ausführen** starten. Stimmt sie nicht, die Datei nicht
 ausführen.
