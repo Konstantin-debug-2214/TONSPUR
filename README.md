@@ -60,9 +60,33 @@ PATH entry for the command line are optional (both off by default). ffmpeg, ffpr
 fpcalc are included. The installer speaks English or German, depending on the language
 of Windows.
 
-The installer is not code-signed yet, so Windows SmartScreen may warn you on first launch.
-Choose **More info → Run anyway** to continue. The SHA-256 checksum is listed in the
-[release notes](docs/release-notes-1.1.0.md).
+### SmartScreen and verifying your download
+
+The installer is not code-signed yet, and new files have no reputation with Microsoft
+yet. Windows SmartScreen may therefore warn you when you start it and name the
+publisher as "Unknown publisher".
+
+You can check the download yourself before you install:
+
+- Download the installer only from the Releases page of this repository (linked above).
+- Compare its SHA-256 checksum with the one in the
+  [release notes](docs/release-notes-1.1.0.md). In PowerShell, in the folder of the
+  download:
+
+  ```powershell
+  Get-FileHash .\Tonspur-1.1.0-Setup.exe
+  ```
+
+  The `Hash` shown must match the checksum in the release notes; upper or lower case
+  does not matter.
+- The source code is open: you can read it in this repository and build the installer
+  yourself (see [Development](#development)).
+
+If the checksum matches, the SmartScreen window lets you start the installer with
+**More info → Run anyway**. If it does not match, do not run the file.
+
+Code signing through the SignPath Foundation is planned; the application for it is
+still to come.
 
 ## How TONSPUR Was Built
 
@@ -218,3 +242,31 @@ keine Administratorrechte. Der Projektbericht steht in
 [`docs/projektbericht.md`](docs/projektbericht.md).
 
 Tonspur wird aktiv weiterentwickelt. Geplant sind unter anderem eine macOS-Version, Klangwerkzeuge wie ein Equalizer, Album- und Playlist-Export sowie eine dunkle Edition – ohne feste Reihenfolge und ohne Termine. Tonspur entsteht in der Freizeit und wird von einer Person betreut. Antworten auf Issues und neue Versionen können daher etwas dauern – danke für die Geduld.
+
+### SmartScreen und Download prüfen
+
+Der Installer ist noch nicht signiert, und neue Dateien haben bei Microsoft noch keinen
+Ruf. Windows SmartScreen kann deshalb beim Start warnen und als Herausgeber „Unbekannter
+Herausgeber“ nennen.
+
+Vor der Installation lässt sich der Download selbst prüfen:
+
+- Den Installer nur von der Releases-Seite dieses Repositorys herunterladen (Link oben).
+- Die SHA-256-Prüfsumme mit der in den
+  [Release Notes](docs/release-notes-1.1.0.md) vergleichen. In PowerShell, im Ordner
+  des Downloads:
+
+  ```powershell
+  Get-FileHash .\Tonspur-1.1.0-Setup.exe
+  ```
+
+  Der angezeigte `Hash` muss mit der Prüfsumme in den Release Notes übereinstimmen;
+  Groß- und Kleinschreibung spielen keine Rolle.
+- Der Quellcode ist offen: Er lässt sich in diesem Repository lesen, und der Installer
+  lässt sich selbst bauen (siehe [Development](#development)).
+
+Stimmt die Prüfsumme, lässt sich der Installer im SmartScreen-Fenster über **Weitere
+Informationen → Trotzdem ausführen** starten. Stimmt sie nicht, die Datei nicht
+ausführen.
+
+Eine Code-Signatur über die SignPath Foundation ist geplant; der Antrag dafür folgt noch.

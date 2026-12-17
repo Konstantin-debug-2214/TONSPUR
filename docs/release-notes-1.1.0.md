@@ -25,11 +25,17 @@ Die Online-Suche ist optional und **standardmäßig ausgeschaltet**; eingeschalt
 
 Eine installierte Version 1.0.0 wird ersetzt: Ihre Programmdateien werden vorher entfernt, die Einstellungen (Export-Einstellungen, Zielordner, Online-Suche) bleiben erhalten.
 
-Der Installer ist nicht signiert; Windows SmartScreen kann deshalb beim ersten Start warnen.
+Der Installer ist noch nicht signiert, und neue Dateien haben bei Microsoft noch keinen Ruf; Windows SmartScreen kann deshalb warnen und „Unbekannter Herausgeber“ nennen. Vor der Installation lässt sich der Download mit seiner Prüfsumme prüfen.
 
 `Tonspur-1.1.0-Setup.exe`: 71 MB (74 481 287 Bytes)
 
 SHA-256 der Setup-Datei: `24bceccbf367cb87fc3fa9e40644820a2e417cf72d0041a3c66d3cd5c14ffc23`
+
+```powershell
+Get-FileHash .\Tonspur-1.1.0-Setup.exe
+```
+
+Stimmt der angezeigte Hash überein, lässt sich der Installer im SmartScreen-Fenster über **Weitere Informationen → Trotzdem ausführen** starten; stimmt er nicht, die Datei nicht ausführen. Mehr dazu, auch zur geplanten Code-Signatur: [SmartScreen und Download prüfen](https://github.com/Konstantin-debug-2214/TONSPUR#smartscreen-und-download-prüfen).
 
 ## Lizenz
 
