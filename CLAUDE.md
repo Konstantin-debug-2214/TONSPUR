@@ -377,6 +377,8 @@ neuer Schalter, neuer Hinweis) ist erst fertig, wenn:
   `sinks` ersetzt `player.create_sink` durch `support.FakeSink`, dessen Zeit nur über
   `advance()` vergeht. Auf das warten, was das Fenster
   zeigt (`wait_until`), nicht auf den Zustand der Queue: die Signale kommen später an.
+  `wait_until` wartet höchstens 60 s, damit Tests auf einem ausgelasteten Rechner nicht
+  zufällig scheitern; wer länger arbeitet (lange Konvertierung), gibt `timeout` an.
 
 ## Tests auf GitHub
 

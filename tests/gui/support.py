@@ -36,8 +36,13 @@ def _describe_condition(condition: Callable[[], bool]) -> str:
     return f"{name} ({Path(code.co_filename).name}:{code.co_firstlineno})"
 
 
-def wait_until(condition: Callable[[], bool], timeout: float = 20.0) -> None:
-    """Process Qt events until ``condition`` holds; fail after ``timeout`` seconds."""
+def wait_until(condition: Callable[[], bool], timeout: float = 60.0) -> None:
+    """Process Qt events until ``condition`` holds; fail after ``timeout`` seconds.
+
+    The limit only matters when something is wrong: a test that passes returns as soon
+    as the condition holds. It is generous because on a busy machine (all xdist
+    workers, a build, a virus scanner) analysing or converting even a short file can
+    take many times longer than usual; 20 s made tests fail now and then."""
     app = QApplication.instance()
     assert app is not None
     deadline = time.monotonic() + timeout

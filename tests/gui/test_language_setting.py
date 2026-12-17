@@ -222,7 +222,10 @@ def test_conversion_goes_on_while_the_language_changes(
 
         assert window.main_button.text() == "Cancel"
         assert window.queue_panel.heading.status.text().startswith("CONVERTING")
-        wait_until(lambda: session.job(job_id).state is JobState.DONE)
+        # 30 s of audio in two passes takes about 5 s alone, but far longer when the
+        # machine is busy (parallel workers, a build, a virus scanner): the default 20 s
+        # of wait_until made this test fail now and then.
+        wait_until(lambda: session.job(job_id).state is JobState.DONE, timeout=120)
         output = session.job(job_id).output
         assert output is not None and output.exists()
         assert window.queue_panel.heading.status.text() == "DONE"
