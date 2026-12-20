@@ -53,12 +53,14 @@ and FLAC and extracts the audio from videos, entirely on your own computer.
 
 ## Download
 
-Get `Tonspur-1.1.0-Setup.exe` from the
-[Releases page](https://github.com/Konstantin-debug-2214/TONSPUR/releases). It installs
-for your user account only and needs no administrator rights. A desktop shortcut and a
-PATH entry for the command line are optional (both off by default). ffmpeg, ffprobe and
-fpcalc are included. The installer speaks English or German, depending on the language
-of Windows.
+**Everything is included:** ffmpeg, ffprobe and fpcalc come with the installer. There is
+nothing else to install, and you need no administrator rights.
+
+Download the latest `Tonspur-<version>-Setup.exe` from the
+[Releases page](https://github.com/Konstantin-debug-2214/TONSPUR/releases/latest) and
+run it. It installs for your user account only. A desktop shortcut and a PATH entry for
+the command line are optional (both off by default). The installer speaks English or
+German, depending on the language of Windows.
 
 ### SmartScreen and verifying your download
 
@@ -69,12 +71,11 @@ publisher as "Unknown publisher".
 You can check the download yourself before you install:
 
 - Download the installer only from the Releases page of this repository (linked above).
-- Compare its SHA-256 checksum with the one in the
-  [release notes](docs/release-notes-1.1.0.md). In PowerShell, in the folder of the
-  download:
+- Compare its SHA-256 checksum with the one in the release notes on the Releases page.
+  In PowerShell, in the folder of the download:
 
   ```powershell
-  Get-FileHash .\Tonspur-1.1.0-Setup.exe
+  Get-FileHash .\Tonspur-*-Setup.exe
   ```
 
   The `Hash` shown must match the checksum in the release notes; upper or lower case
@@ -136,6 +137,9 @@ Ideas and suggestions are welcome – feel free to open an issue.
 TONSPUR is built and maintained by one person in their spare time. Replies to issues and new releases may take a while – thank you for your patience. Bug reports are always welcome and take priority over new features.
 
 ## Development
+
+This section is only for people who want to build TONSPUR themselves from the source
+code; to use TONSPUR, the installer is all you need (see [Download](#download)).
 
 You need Windows 11, [uv](https://docs.astral.sh/uv/) and `ffmpeg.exe`, `ffprobe.exe`
 and `fpcalc.exe` in the folder `vendor/` (not part of the repository).
@@ -236,13 +240,25 @@ Update-Prüfung.
 
 Die Kommandozeile `tonspur` bietet alle Verarbeitungsfunktionen (Konvertieren, Schneiden,
 Tempo, Gesangsentfernung, Normalisierung, Tags, Cover, Online-Suche); Vorschau,
-Wiedergabe und Warteschlangenverwaltung gibt es nur in der Oberfläche. Den Installer gibt
-es auf der
-[Releases-Seite](https://github.com/Konstantin-debug-2214/TONSPUR/releases), er braucht
-keine Administratorrechte. Der Projektbericht steht in
-[`docs/projektbericht.md`](docs/projektbericht.md).
+Wiedergabe und Warteschlangenverwaltung gibt es nur in der Oberfläche. Der Projektbericht
+steht in [`docs/projektbericht.md`](docs/projektbericht.md).
 
 Tonspur wird aktiv weiterentwickelt. Geplant sind unter anderem eine macOS-Version, Klangwerkzeuge wie ein Equalizer, Album- und Playlist-Export sowie eine dunkle Edition – ohne feste Reihenfolge und ohne Termine. Tonspur entsteht in der Freizeit und wird von einer Person betreut. Antworten auf Issues und neue Versionen können daher etwas dauern – danke für die Geduld.
+
+### Download
+
+**Alles dabei:** ffmpeg, ffprobe und fpcalc sind im Installer enthalten. Zusätzlich muss
+nichts installiert werden, und Administratorrechte sind nicht nötig.
+
+Die neueste `Tonspur-<version>-Setup.exe` von der
+[Releases-Seite](https://github.com/Konstantin-debug-2214/TONSPUR/releases/latest)
+herunterladen und ausführen. Die Installation gilt nur für das eigene Benutzerkonto.
+Desktop-Verknüpfung und PATH-Eintrag für die Kommandozeile sind optional (beide
+standardmäßig aus). Der Installer spricht Deutsch oder Englisch, je nach Sprache von
+Windows.
+
+Der Abschnitt [Development](#development) (englisch) ist nur für alle, die Tonspur selbst
+aus dem Quellcode bauen wollen; zum Benutzen reicht der Installer.
 
 ### SmartScreen und Download prüfen
 
@@ -253,12 +269,11 @@ Herausgeber“ nennen.
 Vor der Installation lässt sich der Download selbst prüfen:
 
 - Den Installer nur von der Releases-Seite dieses Repositorys herunterladen (Link oben).
-- Die SHA-256-Prüfsumme mit der in den
-  [Release Notes](docs/release-notes-1.1.0.md) vergleichen. In PowerShell, im Ordner
-  des Downloads:
+- Die SHA-256-Prüfsumme mit der in den Release Notes auf der Releases-Seite vergleichen.
+  In PowerShell, im Ordner des Downloads:
 
   ```powershell
-  Get-FileHash .\Tonspur-1.1.0-Setup.exe
+  Get-FileHash .\Tonspur-*-Setup.exe
   ```
 
   Der angezeigte `Hash` muss mit der Prüfsumme in den Release Notes übereinstimmen;

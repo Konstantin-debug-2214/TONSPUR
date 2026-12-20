@@ -38,7 +38,7 @@ def test_every_local_link_and_picture_exists() -> None:
 def test_web_links_use_https_and_lead_to_the_releases() -> None:
     web = [target for target in LINK.findall(README) if "://" in target]
     assert web and all(target.startswith("https://") for target in web)
-    releases = "https://github.com/Konstantin-debug-2214/TONSPUR/releases"
+    releases = "https://github.com/Konstantin-debug-2214/TONSPUR/releases/latest"
     assert README.count(f"({releases})") == 2, "English and German download link"
 
 
